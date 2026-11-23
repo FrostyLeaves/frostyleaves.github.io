@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN" data-palette="green" data-palette-pref="auto" data-background="sky" data-mode="day" data-mode-pref="day">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>可调密度的蓝噪声采样 · DoubleYe</title>
+  
+  <meta name="theme-color" content="#f0eee8">
+  <meta name="description" content="Stealthy Blue Noise 里有个适合分档采样的做法。比如要做一张 48 点的蓝噪声表，可以把整张表的频谱和前 24 个点的频谱一起优化。这样从 24 个样本加到 48 个，只要沿着表往后读，原来的采样位置都能留用。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="可调密度的蓝噪声采样">
+<meta property="og:url" content="https://frostyleaves.github.io/2026/11/23/rendering-digest-2026-11-23/index.html">
+<meta property="og:site_name" content="DoubleYe">
+<meta property="og:description" content="Stealthy Blue Noise 里有个适合分档采样的做法。比如要做一张 48 点的蓝噪声表，可以把整张表的频谱和前 24 个点的频谱一起优化。这样从 24 个样本加到 48 个，只要沿着表往后读，原来的采样位置都能留用。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T00:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T07:49:23.982Z">
+<meta property="article:author" content="DoubleYe">
+<meta property="article:tag" content="SIGGRAPH Asia">
+<meta property="article:tag" content="蓝噪声">
+<meta property="article:tag" content="采样">
+<meta name="twitter:card" content="summary">
+  
+    <link rel="icon" href="/images/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="192x192" href="/images/favicon-192x192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <link rel="alternate" type="application/atom+xml" title="DoubleYe" href="https://doubleye.me/blog/atom.xml">
+  
+<link rel="stylesheet" href="/css/fonts.css">
+
+  
+<link rel="stylesheet" href="/css/main.css">
+
+  <style id="palette-css">:root,:root[data-palette="blue"]{--accent:#009dff;--bg-1:#009dff;--bg-2:#1f4f77;--bg-3:#1c2628}
+.tone-blue{--tone:#009dff}
+:root[data-palette="green"]{--accent:#4bc292;--bg-1:#4bc292;--bg-2:#1f5e4a;--bg-3:#1c2628}
+.tone-green{--tone:#4bc292}
+:root[data-palette="gold"]{--accent:#f3b958;--bg-1:#f3b958;--bg-2:#7e5a1e;--bg-3:#1c2628}
+.tone-gold{--tone:#f3b958}
+:root[data-palette="red"]{--accent:#fe5f55;--bg-1:#fe5f55;--bg-2:#6e2a26;--bg-3:#1c2628}
+.tone-red{--tone:#fe5f55}</style>
+  <style id="language-css">:root[lang="zh-CN"] [data-ui-lang]:not([data-ui-lang="zh-CN"]){display:none}
+:root[lang="en"] [data-ui-lang]:not([data-ui-lang="en"]){display:none}</style>
+  <script>
+    (function () {
+      // Keep reader preferences when upgrading from the theme's former name.
+      function migrate(storage, names) {
+        names.forEach(function (name) {
+          var key = 'drift-' + name;
+          if (storage.getItem(key) !== null) return;
+          var previous = storage.getItem('doubleye-' + name);
+          if (previous !== null) storage.setItem(key, previous);
+        });
+      }
+      try { migrate(localStorage, ['palette', 'background', 'mode']); } catch (e) { /* storage may be blocked */ }
+      try { migrate(sessionStorage, ['bg-time']); } catch (e) { /* storage may be blocked */ }
+      var root = document.documentElement;
+      var languages = ["zh-CN","en"], language = null;
+      try { language = localStorage.getItem('drift-language'); } catch (e) { /* storage may be blocked */ }
+      root.lang = languages.indexOf(language) >= 0 ? language : "zh-CN";
+      var names = ["blue","green","gold","red"], auto = 'green', pref = null;
+      try { pref = localStorage.getItem('drift-palette'); } catch (e) { pref = null; }
+      if (names.indexOf(pref) < 0) pref = 'auto';
+      root.setAttribute('data-palette', pref === 'auto' ? auto : pref);
+      root.setAttribute('data-palette-pref', pref);
+      var scenes = ["sky","ocean"], scene = null, mode = null;
+      try { scene = localStorage.getItem('drift-background'); mode = localStorage.getItem('drift-mode'); } catch (e) { scene = null; mode = null; }
+      if (scenes.indexOf(scene) < 0) scene = 'sky';
+      if (mode !== 'auto' && mode !== 'day' && mode !== 'night') mode = 'day';
+      root.setAttribute('data-mode-pref', mode);
+      if (mode === 'auto') mode = window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches ? 'day' : 'night';
+      root.setAttribute('data-background', scene);
+      root.setAttribute('data-mode', mode);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', mode === 'day' ? '#f0eee8' : '#191a1c');
+    })();
+    window.__THEME = {
+      palettes: {"blue":{"colors":["#009dff","#1f4f77","#1c2628"],"accent":"#009dff"},"green":{"colors":["#4bc292","#1f5e4a","#1c2628"],"accent":"#4bc292"},"gold":{"colors":["#f3b958","#7e5a1e","#1c2628"],"accent":"#f3b958"},"red":{"colors":["#fe5f55","#6e2a26","#1c2628"],"accent":"#fe5f55"}},
+      auto: 'green',
+      labels: {"auto":"自动","toggle":"切换配色","copy":"复制","copied":"已复制","sceneToggle":"切换背景","scenes":{"sky":"天空","ocean":"海洋"},"modeToggle":"切换日夜","modes":{"auto":"自动","day":"日间","night":"夜间"},"blue":"湖蓝","green":"青翠","gold":"琥珀","red":"绯红"},
+      background: {"enable":true,"style":"sky","styles":["sky","ocean"],"mode":"day","speed":1,"fps":30,"pixel_filter":740},
+      juice: {"tilt":true,"wobble":true,"foil":"pixel-glass","text":"titles"},
+      i18n: {"languages":["zh-CN","en"],"default":"zh-CN","dictionaries":{"zh-CN":{"nav.home":"首页","nav.posts":"文章","nav.categories":"分类","nav.tags":"标签","nav.archives":"归档","language.toggle":"切换语言","language.name":"中文","language.short":"中","pagination":"翻页","hero.posts":"篇文章","hero.categories":"个分类","hero.tags":"个标签","post.navigation":"文章导航","post.toc":"目录","post.reading_progress":"阅读进度","post.reading_hint":"拖动刻度跳转 · 点击章节定位","post.updated":"更新于","post.words":"字","post.minutes":"分钟","post.prev":"上一篇","post.next":"下一篇","post.license_prefix":"本文采用","post.license_suffix":"许可","post.copy":"复制","post.copied":"已复制","post.scroll_down":"向下滚动","post.tags":"标签","archive.title":"归档","archive.total_prefix":"共","archive.total_suffix":"篇","category.title":"分类","tag.title":"标签","footer.powered":"由 Hexo 驱动","palette.toggle":"切换配色","palette.auto":"自动","palette.blue":"湖蓝","palette.green":"青翠","palette.gold":"琥珀","palette.red":"绯红","background.toggle":"切换背景","background.sky":"天空","background.ocean":"海洋","mode.toggle":"切换日夜","mode.auto":"自动","mode.day":"日间","mode.night":"夜间","error404.title":"页面不存在","error404.description":"你访问的页面可能已被移动或删除。","error404.home":"返回首页","skip":"跳到正文"},"en":{"nav.home":"Home","nav.posts":"Posts","nav.categories":"Categories","nav.tags":"Tags","nav.archives":"Archives","language.toggle":"Language","language.name":"English","language.short":"EN","pagination":"Pagination","hero.posts":"posts","hero.categories":"categories","hero.tags":"tags","post.navigation":"Post navigation","post.toc":"Contents","post.reading_progress":"Reading progress","post.reading_hint":"Drag the ruler · Click a chapter","post.updated":"Updated","post.words":"words","post.minutes":"min","post.prev":"Newer","post.next":"Older","post.license_prefix":"Licensed under","post.license_suffix":"","post.copy":"Copy","post.copied":"Copied","post.scroll_down":"Scroll down","post.tags":"Tags","archive.title":"Archives","archive.total_prefix":"","archive.total_suffix":"posts","category.title":"Categories","tag.title":"Tags","footer.powered":"Powered by Hexo","palette.toggle":"Palette","palette.auto":"auto","palette.blue":"Lake","palette.green":"Jade","palette.gold":"Amber","palette.red":"Crimson","background.toggle":"Backdrop","background.sky":"Sky","background.ocean":"Ocean","mode.toggle":"Day / night","mode.auto":"Auto","mode.day":"Day","mode.night":"Night","error404.title":"Page not found","error404.description":"The page you are looking for may have been moved or removed.","error404.home":"Back to home","skip":"Skip to content"}}}
+    };
+  </script>
+<meta name="generator" content="Hexo 8.1.2"><style id="theme-svg-layout">
+.theme-svg-figure{margin:1.7rem 0;max-width:100%;line-height:0}
+.theme-svg-figure .theme-svg-link,.theme-svg-figure .theme-svg-panel{display:block;background-image:none!important;text-decoration:none!important;border:0;border-radius:10px;overflow:hidden}
+.theme-svg-figure .theme-diagram{display:block;width:100%;height:auto;max-width:100%}
+.theme-svg-figure .theme-diagram,.theme-svg-figure .theme-diagram *{transition:fill .3s ease,stroke .3s ease}
+.theme-svg-figure .theme-svg-link:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+@media (prefers-reduced-motion:reduce){.theme-svg-figure .theme-diagram,.theme-svg-figure .theme-diagram *{transition:none}}
+@media print{.theme-svg-figure{break-inside:avoid}}
+</style><link rel="canonical" href="https://doubleye.me/blog/2026/11/23/rendering-digest-2026-11-23/">
+</head>
+
+
+<body class="juice-tilt juice-wobble juice-foil text-titles" data-card-effect="pixel-glass">
+  <a class="skip-link" href="#main"><span data-ui-lang="zh-CN">跳到正文</span><span data-ui-lang="en">Skip to content</span></a>
+  <div class="backdrop" id="backdrop" aria-hidden="true"><canvas class="backdrop__canvas" id="backdrop-canvas"></canvas><canvas class="backdrop__snapshot" id="backdrop-snapshot"></canvas></div>
+  
+<header class="site-header" id="site-header">
+  <div class="site-header__inner">
+    <a class="site-brand px" href="/" aria-label="DoubleYe"><span class="w"><span class="ch" style="--i:0" aria-hidden="true">D</span><span class="ch" style="--i:1" aria-hidden="true">o</span><span class="ch" style="--i:2" aria-hidden="true">u</span><span class="ch" style="--i:3" aria-hidden="true">b</span><span class="ch" style="--i:4" aria-hidden="true">l</span><span class="ch" style="--i:5" aria-hidden="true">e</span><span class="ch" style="--i:6" aria-hidden="true">Y</span><span class="ch" style="--i:7" aria-hidden="true">e</span></span></a>
+    <nav class="site-nav" data-i18n-aria-label="nav.home" aria-label="首页">
+      
+        <a class="btn btn--nav px" href="/archives/"><span data-ui-lang="zh-CN">文章</span><span data-ui-lang="en">Posts</span></a>
+      
+        <a class="btn btn--nav px" href="/categories/"><span data-ui-lang="zh-CN">分类</span><span data-ui-lang="en">Categories</span></a>
+      
+        <a class="btn btn--nav px" href="/tags/"><span data-ui-lang="zh-CN">标签</span><span data-ui-lang="en">Tags</span></a>
+      
+        <a class="btn btn--nav px" href="/"><span data-ui-lang="zh-CN">首页</span><span data-ui-lang="en">Home</span></a>
+      
+      <div class="site-controls">
+      <button class="palette-toggle" id="palette-toggle" type="button" aria-label="切换配色: 自动 · 青翠" title="切换配色: 自动 · 青翠">
+        <span class="palette-toggle__disc" aria-hidden="true"></span>
+        <span class="palette-toggle__label px" id="palette-label"><span data-ui-lang="zh-CN">自动</span><span data-ui-lang="en">auto</span></span>
+      </button>
+      
+      <button class="scene-toggle" id="background-toggle" type="button" aria-label="切换背景" title="切换背景: 天空">
+        <span class="scene-toggle__icon" aria-hidden="true">
+          <svg class="scene-icon scene-icon--sky" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><rect x="2" y="0" width="1" height="5"/><rect x="0" y="2" width="5" height="1"/><rect x="1" y="1" width="1" height="1"/><rect x="3" y="1" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="3" y="3" width="1" height="1"/><rect x="6" y="5" width="4" height="1"/><rect x="5" y="6" width="6" height="1"/><rect x="4" y="7" width="8" height="1"/><rect x="3" y="8" width="9" height="2"/></svg>
+          <svg class="scene-icon scene-icon--ocean" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><rect x="1" y="2" width="3" height="1"/><rect x="6" y="2" width="3" height="1"/><rect x="0" y="3" width="1" height="1"/><rect x="4" y="3" width="2" height="1"/><rect x="9" y="3" width="2" height="1"/><rect x="1" y="6" width="3" height="1"/><rect x="6" y="6" width="3" height="1"/><rect x="0" y="7" width="1" height="1"/><rect x="4" y="7" width="2" height="1"/><rect x="9" y="7" width="2" height="1"/><rect x="1" y="10" width="3" height="1"/><rect x="6" y="10" width="3" height="1"/><rect x="0" y="11" width="1" height="1"/><rect x="4" y="11" width="2" height="1"/><rect x="9" y="11" width="2" height="1"/></svg>
+        </span>
+        <span class="scene-toggle__label px" id="background-label"><span data-ui-lang="zh-CN">天空</span><span data-ui-lang="en">Sky</span></span>
+      </button>
+      
+      <button class="scene-toggle mode-toggle" id="mode-toggle" type="button" aria-label="切换日夜" title="切换日夜: 日间">
+        <span class="scene-toggle__icon" aria-hidden="true">
+          <svg class="mode-icon mode-icon--auto" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><rect x="1" y="1" width="10" height="1"/><rect x="0" y="2" width="1" height="5"/><rect x="11" y="2" width="1" height="5"/><rect x="1" y="7" width="10" height="1"/><rect x="5" y="8" width="2" height="2"/><rect x="3" y="10" width="6" height="1"/></svg>
+          <svg class="mode-icon mode-icon--night" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><rect x="4" y="1" width="4" height="1"/><rect x="3" y="2" width="2" height="1"/><rect x="2" y="3" width="2" height="2"/><rect x="2" y="5" width="2" height="2"/><rect x="2" y="7" width="2" height="2"/><rect x="3" y="9" width="2" height="1"/><rect x="4" y="10" width="4" height="1"/><rect x="8" y="9" width="2" height="1"/><rect x="8" y="2" width="2" height="1"/></svg>
+          <svg class="mode-icon mode-icon--day" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><rect x="4" y="4" width="4" height="4"/><rect x="5" y="0" width="2" height="2"/><rect x="5" y="10" width="2" height="2"/><rect x="0" y="5" width="2" height="2"/><rect x="10" y="5" width="2" height="2"/><rect x="1" y="1" width="2" height="1"/><rect x="1" y="2" width="1" height="1"/><rect x="9" y="1" width="2" height="1"/><rect x="10" y="2" width="1" height="1"/><rect x="1" y="9" width="1" height="1"/><rect x="1" y="10" width="2" height="1"/><rect x="10" y="9" width="1" height="1"/><rect x="9" y="10" width="2" height="1"/></svg>
+        </span>
+        <span class="scene-toggle__label px" id="mode-label"><span data-ui-lang="zh-CN">日间</span><span data-ui-lang="en">Day</span></span>
+      </button>
+      
+      <button class="language-toggle px" id="language-toggle" type="button" title="切换语言" aria-label="切换语言"><span data-ui-lang="zh-CN">中</span><span data-ui-lang="en">EN</span></button>
+      
+      </div>
+    </nav>
+  </div>
+</header>
+
+  <main id="main" class="site-main">
+    
+<article class="post-layout has-toc" itemscope itemtype="https://schema.org/BlogPosting">
+  
+  <div class="reading-mobile" hidden role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria-label="post.reading_progress" aria-label="阅读进度"><span></span></div>
+  
+  <div class="post container">
+    <header class="post-header">
+      <h1 class="post-title px title-anim" itemprop="headline" aria-label="可调密度的蓝噪声采样"><span class="ch" style="--i:0" aria-hidden="true">可</span><span class="ch" style="--i:1" aria-hidden="true">调</span><span class="ch" style="--i:2" aria-hidden="true">密</span><span class="ch" style="--i:3" aria-hidden="true">度</span><span class="ch" style="--i:4" aria-hidden="true">的</span><span class="ch" style="--i:5" aria-hidden="true">蓝</span><span class="ch" style="--i:6" aria-hidden="true">噪</span><span class="ch" style="--i:7" aria-hidden="true">声</span><span class="ch" style="--i:8" aria-hidden="true">采</span><span class="ch" style="--i:9" aria-hidden="true">样</span></h1>
+      
+<div class="post-meta">
+  <time class="badge badge--date px" datetime="2026-11-23T00:00:00.000Z">2026-11-23</time>
+  
+    <a class="seal tone-green px" href="/categories/%E6%AF%8F%E6%97%A5%E6%8E%A8%E8%8D%90/"><span class="seal__dot" aria-hidden="true"></span>每日推荐</a>
+  
+  <span class="badge badge--blue px post-meta__words">772 <span data-ui-lang="zh-CN">字</span><span data-ui-lang="en">words</span></span>
+  <span class="badge badge--red px">2 <span data-ui-lang="zh-CN">分钟</span><span data-ui-lang="en">min</span></span>
+  
+</div>
+
+    </header>
+
+    
+    <details class="toc-mobile panel">
+      <summary class="px"><span data-ui-lang="zh-CN">目录</span><span data-ui-lang="en">Contents</span><span class="toc-mobile__percent" data-reading-percent aria-hidden="true"></span></summary>
+      
+
+<nav class="toc panel" data-i18n-aria-label="post.toc" aria-label="目录">
+  <div class="toc__title px"><span data-ui-lang="zh-CN">目录</span><span data-ui-lang="en">Contents</span></div>
+  <ol class="toc-list"><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E9%87%87%E6%A0%B7%E8%A1%A8%E6%8A%BD%E6%8E%89%E4%B8%80%E5%8D%8A%E4%BB%A5%E5%90%8E"><span class="toc-list-text">采样表抽掉一半以后</span></a></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E6%8A%8A%E4%B8%A4%E6%A1%A3%E9%A2%91%E8%B0%B1%E4%B8%80%E8%B5%B7%E7%AE%97"><span class="toc-list-text">把两档频谱一起算</span></a></li></ol>
+</nav>
+
+
+    </details>
+    
+
+    <div class="post-body panel">
+      <div class="post-content" id="drift-post-content" itemprop="articleBody" lang="zh-CN">
+        <p><a target="_blank" rel="noopener" href="https://doi.org/10.1145/3842562">Stealthy Blue Noise</a> 里有个适合分档采样的做法。比如要做一张 48 点的蓝噪声表，可以把整张表的频谱和前 24 个点的频谱一起优化。这样从 24 个样本加到 48 个，只要沿着表往后读，原来的采样位置都能留用。</p>
+<span id="more"></span>
+
+<h2 id="采样表抽掉一半以后"><a href="#采样表抽掉一半以后" class="headerlink" title="采样表抽掉一半以后"></a>采样表抽掉一半以后</h2><p>蓝噪声的点看不出规则的行列，放眼整个区域，也很少有一大片特别密或特别稀。频谱中心附近记录的就是这种大范围的疏密起伏。下图里，完整的 48 个点在低频圈里几乎没有能量。随机留下 24 个，圈内的平均功率从接近 0 升到了 0.50。右边同样只用了 24 个点，取的是制表时一起优化的那一组，圈里仍然几乎是空的。</p>
+<figure class="theme-svg-figure theme-svg-figure--asset"><a class="theme-svg-link" href="&#x2F;2026&#x2F;11&#x2F;23&#x2F;rendering-digest-2026-11-23&#x2F;blue-noise-density.svg" target="_blank" rel="noopener" aria-label="同一张采样表的两种抽稀结果"><svg style="--diagram-background:var(--color-background, #222426);--diagram-text:var(--color-text, #e6e4e0);--diagram-accent:var(--color-accent-1, #f3b958);--diagram-teal:var(--color-diagram-teal, #4bc292);--diagram-blue:var(--color-diagram-blue, #009dff);--diagram-purple:var(--color-diagram-purple, #8867a5);--diagram-orange:var(--color-diagram-orange, #f3b958)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 462" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="diagram-8e6c033977-0-blue-noise-density-title diagram-8e6c033977-0-blue-noise-density-desc">
+<title id="diagram-8e6c033977-0-blue-noise-density-title">同一张采样表的两种抽稀结果</title>
+<desc id="diagram-8e6c033977-0-blue-noise-density-desc">左列为完整的四十八个点，中列随机保留其中二十四个点，右列只保留共同优化的低档点。三列用同一圆圈标出待观察的低频范围。中列在圈内出现了额外能量。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<rect width="640" height="462" rx="12" fill="var(--d-bg)"/>
+<text x="115" y="35" text-anchor="middle" font-size="23" fill="var(--d-ink)">完整点集</text>
+<rect x="26" y="52" width="178" height="178" rx="8" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.4"/>
+<circle cx="91.21" cy="133.23" r="2.90" fill="var(--d-blue)"/>
+<circle cx="179.00" cy="168.69" r="2.90" fill="var(--d-blue)"/>
+<circle cx="133.43" cy="183.76" r="2.90" fill="var(--d-blue)"/>
+<circle cx="143.76" cy="59.11" r="2.90" fill="var(--d-blue)"/>
+<circle cx="166.43" cy="120.32" r="2.90" fill="var(--d-blue)"/>
+<circle cx="120.73" cy="219.96" r="2.90" fill="var(--d-blue)"/>
+<circle cx="109.16" cy="174.65" r="2.90" fill="var(--d-blue)"/>
+<circle cx="67.61" cy="187.30" r="2.90" fill="var(--d-blue)"/>
+<circle cx="127.68" cy="108.52" r="2.90" fill="var(--d-blue)"/>
+<circle cx="114.87" cy="100.85" r="2.90" fill="var(--d-blue)"/>
+<circle cx="71.48" cy="77.62" r="2.90" fill="var(--d-blue)"/>
+<circle cx="35.98" cy="59.30" r="2.90" fill="var(--d-blue)"/>
+<circle cx="32.36" cy="120.67" r="2.90" fill="var(--d-blue)"/>
+<circle cx="179.66" cy="87.87" r="2.90" fill="var(--d-blue)"/>
+<circle cx="187.99" cy="136.04" r="2.90" fill="var(--d-blue)"/>
+<circle cx="37.25" cy="166.35" r="2.90" fill="var(--d-blue)"/>
+<circle cx="63.24" cy="96.88" r="2.90" fill="var(--d-blue)"/>
+<circle cx="153.69" cy="63.83" r="2.90" fill="var(--d-blue)"/>
+<circle cx="129.65" cy="137.73" r="2.90" fill="var(--d-blue)"/>
+<circle cx="82.11" cy="184.18" r="2.90" fill="var(--d-blue)"/>
+<circle cx="33.45" cy="211.39" r="2.90" fill="var(--d-blue)"/>
+<circle cx="160.37" cy="182.63" r="2.90" fill="var(--d-blue)"/>
+<circle cx="78.60" cy="139.75" r="2.90" fill="var(--d-blue)"/>
+<circle cx="78.24" cy="65.03" r="2.90" fill="var(--d-blue)"/>
+<circle cx="37.46" cy="144.73" r="2.90" fill="var(--d-orange)"/>
+<circle cx="191.06" cy="91.38" r="2.90" fill="var(--d-orange)"/>
+<circle cx="177.72" cy="189.76" r="2.90" fill="var(--d-orange)"/>
+<circle cx="59.12" cy="203.22" r="2.90" fill="var(--d-orange)"/>
+<circle cx="128.71" cy="155.53" r="2.90" fill="var(--d-orange)"/>
+<circle cx="117.12" cy="82.38" r="2.90" fill="var(--d-orange)"/>
+<circle cx="76.14" cy="165.18" r="2.90" fill="var(--d-orange)"/>
+<circle cx="97.07" cy="118.95" r="2.90" fill="var(--d-orange)"/>
+<circle cx="109.56" cy="209.31" r="2.90" fill="var(--d-orange)"/>
+<circle cx="105.94" cy="206.57" r="2.90" fill="var(--d-orange)"/>
+<circle cx="162.62" cy="149.32" r="2.90" fill="var(--d-orange)"/>
+<circle cx="61.23" cy="131.54" r="2.90" fill="var(--d-orange)"/>
+<circle cx="167.64" cy="220.09" r="2.90" fill="var(--d-orange)"/>
+<circle cx="37.01" cy="88.59" r="2.90" fill="var(--d-orange)"/>
+<circle cx="100.58" cy="88.24" r="2.90" fill="var(--d-orange)"/>
+<circle cx="156.24" cy="106.63" r="2.90" fill="var(--d-orange)"/>
+<circle cx="149.26" cy="190.32" r="2.90" fill="var(--d-orange)"/>
+<circle cx="77.06" cy="57.84" r="2.90" fill="var(--d-orange)"/>
+<circle cx="44.88" cy="171.88" r="2.90" fill="var(--d-orange)"/>
+<circle cx="109.46" cy="157.74" r="2.90" fill="var(--d-orange)"/>
+<circle cx="60.40" cy="108.61" r="2.90" fill="var(--d-orange)"/>
+<circle cx="149.87" cy="135.43" r="2.90" fill="var(--d-orange)"/>
+<circle cx="152.13" cy="84.45" r="2.90" fill="var(--d-orange)"/>
+<circle cx="196.44" cy="213.75" r="2.90" fill="var(--d-orange)"/>
+<rect x="26" y="258" width="178" height="178" rx="8" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.4"/>
+<circle cx="42.50" cy="419.50" r="2.84" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="42.50" cy="405.00" r="1.63" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="42.50" cy="390.50" r="0.60" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="42.50" cy="376.00" r="4.96" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="42.50" cy="361.50" r="4.37" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="42.50" cy="347.00" r="2.30" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="42.50" cy="332.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="42.50" cy="318.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="42.50" cy="303.50" r="3.64" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="42.50" cy="289.00" r="3.62" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="42.50" cy="274.50" r="5.26" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="57.00" cy="419.50" r="2.67" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="57.00" cy="405.00" r="1.84" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="57.00" cy="390.50" r="1.82" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="57.00" cy="376.00" r="3.89" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="57.00" cy="361.50" r="4.78" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="57.00" cy="347.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="57.00" cy="332.50" r="2.71" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="57.00" cy="318.00" r="3.90" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="57.00" cy="303.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="57.00" cy="289.00" r="2.66" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="57.00" cy="274.50" r="4.31" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="71.50" cy="419.50" r="2.53" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="71.50" cy="405.00" r="4.18" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="71.50" cy="390.50" r="4.03" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="71.50" cy="376.00" r="4.55" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="71.50" cy="318.00" r="2.45" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="71.50" cy="303.50" r="2.13" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="71.50" cy="289.00" r="2.11" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="71.50" cy="274.50" r="1.23" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="86.00" cy="419.50" r="3.81" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="86.00" cy="405.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="86.00" cy="390.50" r="4.88" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="86.00" cy="303.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="86.00" cy="289.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="86.00" cy="274.50" r="0.44" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="100.50" cy="419.50" r="2.46" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="100.50" cy="405.00" r="4.06" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="100.50" cy="289.00" r="1.38" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="100.50" cy="274.50" r="4.84" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="115.00" cy="419.50" r="1.67" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="115.00" cy="405.00" r="5.09" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="115.00" cy="289.00" r="5.09" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="115.00" cy="274.50" r="1.67" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="129.50" cy="419.50" r="4.84" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="129.50" cy="405.00" r="1.38" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="129.50" cy="289.00" r="4.06" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="129.50" cy="274.50" r="2.46" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="144.00" cy="419.50" r="0.44" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="144.00" cy="405.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="144.00" cy="390.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="144.00" cy="303.50" r="4.88" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="144.00" cy="289.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="144.00" cy="274.50" r="3.81" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="158.50" cy="419.50" r="1.23" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="158.50" cy="405.00" r="2.11" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="158.50" cy="390.50" r="2.13" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="158.50" cy="376.00" r="2.45" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="158.50" cy="318.00" r="4.55" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="158.50" cy="303.50" r="4.03" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="158.50" cy="289.00" r="4.18" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="158.50" cy="274.50" r="2.53" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="173.00" cy="419.50" r="4.31" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="173.00" cy="405.00" r="2.66" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="173.00" cy="390.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="173.00" cy="376.00" r="3.90" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="173.00" cy="361.50" r="2.71" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="173.00" cy="347.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="173.00" cy="332.50" r="4.78" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="173.00" cy="318.00" r="3.89" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="173.00" cy="303.50" r="1.82" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="173.00" cy="289.00" r="1.84" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="173.00" cy="274.50" r="2.67" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="187.50" cy="419.50" r="5.26" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="187.50" cy="405.00" r="3.62" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="187.50" cy="390.50" r="3.64" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="187.50" cy="376.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="187.50" cy="361.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="187.50" cy="347.00" r="2.30" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="187.50" cy="332.50" r="4.37" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="187.50" cy="318.00" r="4.96" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="187.50" cy="303.50" r="0.60" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="187.50" cy="289.00" r="1.63" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="187.50" cy="274.50" r="2.84" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="115" cy="347" r="30.45" fill="none" stroke="var(--d-teal)" stroke-width="1.8" stroke-dasharray="4 4"/>
+<text x="320" y="35" text-anchor="middle" font-size="23" fill="var(--d-ink)">随机子集</text>
+<rect x="231" y="52" width="178" height="178" rx="8" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.4"/>
+<circle cx="296.21" cy="133.23" r="2.90" fill="var(--d-blue)"/>
+<circle cx="384.00" cy="168.69" r="2.90" fill="var(--d-blue)"/>
+<circle cx="338.43" cy="183.76" r="2.90" fill="var(--d-blue)"/>
+<circle cx="348.76" cy="59.11" r="2.90" fill="var(--d-blue)"/>
+<circle cx="325.73" cy="219.96" r="2.90" fill="var(--d-blue)"/>
+<circle cx="332.68" cy="108.52" r="2.90" fill="var(--d-blue)"/>
+<circle cx="237.36" cy="120.67" r="2.90" fill="var(--d-blue)"/>
+<circle cx="384.66" cy="87.87" r="2.90" fill="var(--d-blue)"/>
+<circle cx="392.99" cy="136.04" r="2.90" fill="var(--d-blue)"/>
+<circle cx="242.25" cy="166.35" r="2.90" fill="var(--d-blue)"/>
+<circle cx="268.24" cy="96.88" r="2.90" fill="var(--d-blue)"/>
+<circle cx="358.69" cy="63.83" r="2.90" fill="var(--d-blue)"/>
+<circle cx="334.65" cy="137.73" r="2.90" fill="var(--d-blue)"/>
+<circle cx="287.11" cy="184.18" r="2.90" fill="var(--d-blue)"/>
+<circle cx="283.60" cy="139.75" r="2.90" fill="var(--d-blue)"/>
+<circle cx="242.46" cy="144.73" r="2.90" fill="var(--d-orange)"/>
+<circle cx="264.12" cy="203.22" r="2.90" fill="var(--d-orange)"/>
+<circle cx="333.71" cy="155.53" r="2.90" fill="var(--d-orange)"/>
+<circle cx="322.12" cy="82.38" r="2.90" fill="var(--d-orange)"/>
+<circle cx="310.94" cy="206.57" r="2.90" fill="var(--d-orange)"/>
+<circle cx="367.62" cy="149.32" r="2.90" fill="var(--d-orange)"/>
+<circle cx="242.01" cy="88.59" r="2.90" fill="var(--d-orange)"/>
+<circle cx="361.24" cy="106.63" r="2.90" fill="var(--d-orange)"/>
+<circle cx="354.87" cy="135.43" r="2.90" fill="var(--d-orange)"/>
+<rect x="231" y="258" width="178" height="178" rx="8" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.4"/>
+<circle cx="247.50" cy="419.50" r="1.42" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="247.50" cy="405.00" r="1.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="247.50" cy="390.50" r="3.05" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="247.50" cy="376.00" r="5.00" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="247.50" cy="361.50" r="1.19" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="247.50" cy="347.00" r="1.63" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="247.50" cy="332.50" r="4.74" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="247.50" cy="318.00" r="1.16" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="247.50" cy="303.50" r="2.80" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="247.50" cy="289.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="247.50" cy="274.50" r="2.33" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="262.00" cy="419.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="262.00" cy="405.00" r="3.01" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="262.00" cy="390.50" r="0.87" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="262.00" cy="376.00" r="1.07" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="262.00" cy="361.50" r="1.88" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="262.00" cy="347.00" r="3.14" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="262.00" cy="332.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="262.00" cy="318.00" r="4.11" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="262.00" cy="303.50" r="0.86" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="262.00" cy="289.00" r="1.39" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="262.00" cy="274.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="276.50" cy="419.50" r="0.84" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="276.50" cy="405.00" r="2.71" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="276.50" cy="390.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="276.50" cy="376.00" r="3.11" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="276.50" cy="361.50" r="4.53" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="276.50" cy="347.00" r="2.70" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="276.50" cy="332.50" r="3.49" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="276.50" cy="318.00" r="2.79" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="276.50" cy="303.50" r="4.15" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="276.50" cy="289.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="276.50" cy="274.50" r="2.70" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="291.00" cy="419.50" r="2.63" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="291.00" cy="405.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="291.00" cy="390.50" r="1.29" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="291.00" cy="376.00" r="0.86" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="291.00" cy="361.50" r="1.42" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="291.00" cy="347.00" r="2.73" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="291.00" cy="332.50" r="0.82" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="291.00" cy="318.00" r="0.86" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="291.00" cy="303.50" r="2.86" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="291.00" cy="289.00" r="5.01" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="291.00" cy="274.50" r="3.92" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="305.50" cy="419.50" r="1.48" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="305.50" cy="405.00" r="3.15" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="305.50" cy="390.50" r="3.50" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="305.50" cy="376.00" r="0.37" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="305.50" cy="361.50" r="1.61" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="305.50" cy="347.00" r="2.87" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="305.50" cy="332.50" r="3.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="305.50" cy="318.00" r="5.17" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="305.50" cy="303.50" r="2.32" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="305.50" cy="289.00" r="4.11" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="305.50" cy="274.50" r="3.01" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="320.00" cy="419.50" r="1.78" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="320.00" cy="405.00" r="4.54" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="320.00" cy="390.50" r="2.93" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="320.00" cy="376.00" r="2.29" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="320.00" cy="361.50" r="3.60" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="320.00" cy="332.50" r="3.60" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="320.00" cy="318.00" r="2.29" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="320.00" cy="303.50" r="2.93" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="320.00" cy="289.00" r="4.54" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="320.00" cy="274.50" r="1.78" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="334.50" cy="419.50" r="3.01" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="334.50" cy="405.00" r="4.11" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="334.50" cy="390.50" r="2.32" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="334.50" cy="376.00" r="5.17" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="334.50" cy="361.50" r="3.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="334.50" cy="347.00" r="2.87" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="334.50" cy="332.50" r="1.61" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="334.50" cy="318.00" r="0.37" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="334.50" cy="303.50" r="3.50" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="334.50" cy="289.00" r="3.15" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="334.50" cy="274.50" r="1.48" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="349.00" cy="419.50" r="3.92" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="349.00" cy="405.00" r="5.01" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="349.00" cy="390.50" r="2.86" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="349.00" cy="376.00" r="0.86" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="349.00" cy="361.50" r="0.82" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="349.00" cy="347.00" r="2.73" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="349.00" cy="332.50" r="1.42" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="349.00" cy="318.00" r="0.86" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="349.00" cy="303.50" r="1.29" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="349.00" cy="289.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="349.00" cy="274.50" r="2.63" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="363.50" cy="419.50" r="2.70" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="363.50" cy="405.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="363.50" cy="390.50" r="4.15" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="363.50" cy="376.00" r="2.79" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="363.50" cy="361.50" r="3.49" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="363.50" cy="347.00" r="2.70" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="363.50" cy="332.50" r="4.53" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="363.50" cy="318.00" r="3.11" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="363.50" cy="303.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="363.50" cy="289.00" r="2.71" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="363.50" cy="274.50" r="0.84" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="378.00" cy="419.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="378.00" cy="405.00" r="1.39" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="378.00" cy="390.50" r="0.86" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="378.00" cy="376.00" r="4.11" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="378.00" cy="361.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="378.00" cy="347.00" r="3.14" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="378.00" cy="332.50" r="1.88" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="378.00" cy="318.00" r="1.07" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="378.00" cy="303.50" r="0.87" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="378.00" cy="289.00" r="3.01" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="378.00" cy="274.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="392.50" cy="419.50" r="2.33" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="392.50" cy="405.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="392.50" cy="390.50" r="2.80" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="392.50" cy="376.00" r="1.16" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="392.50" cy="361.50" r="4.74" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="392.50" cy="347.00" r="1.63" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="392.50" cy="332.50" r="1.19" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="392.50" cy="318.00" r="5.00" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="392.50" cy="303.50" r="3.05" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="392.50" cy="289.00" r="1.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="392.50" cy="274.50" r="1.42" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="320" cy="347" r="30.45" fill="none" stroke="var(--d-teal)" stroke-width="1.8" stroke-dasharray="4 4"/>
+<text x="525" y="35" text-anchor="middle" font-size="23" fill="var(--d-ink)">优化子集</text>
+<rect x="436" y="52" width="178" height="178" rx="8" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.4"/>
+<circle cx="501.21" cy="133.23" r="2.90" fill="var(--d-blue)"/>
+<circle cx="589.00" cy="168.69" r="2.90" fill="var(--d-blue)"/>
+<circle cx="543.43" cy="183.76" r="2.90" fill="var(--d-blue)"/>
+<circle cx="553.76" cy="59.11" r="2.90" fill="var(--d-blue)"/>
+<circle cx="576.43" cy="120.32" r="2.90" fill="var(--d-blue)"/>
+<circle cx="530.73" cy="219.96" r="2.90" fill="var(--d-blue)"/>
+<circle cx="519.16" cy="174.65" r="2.90" fill="var(--d-blue)"/>
+<circle cx="477.61" cy="187.30" r="2.90" fill="var(--d-blue)"/>
+<circle cx="537.68" cy="108.52" r="2.90" fill="var(--d-blue)"/>
+<circle cx="524.87" cy="100.85" r="2.90" fill="var(--d-blue)"/>
+<circle cx="481.48" cy="77.62" r="2.90" fill="var(--d-blue)"/>
+<circle cx="445.98" cy="59.30" r="2.90" fill="var(--d-blue)"/>
+<circle cx="442.36" cy="120.67" r="2.90" fill="var(--d-blue)"/>
+<circle cx="589.66" cy="87.87" r="2.90" fill="var(--d-blue)"/>
+<circle cx="597.99" cy="136.04" r="2.90" fill="var(--d-blue)"/>
+<circle cx="447.25" cy="166.35" r="2.90" fill="var(--d-blue)"/>
+<circle cx="473.24" cy="96.88" r="2.90" fill="var(--d-blue)"/>
+<circle cx="563.69" cy="63.83" r="2.90" fill="var(--d-blue)"/>
+<circle cx="539.65" cy="137.73" r="2.90" fill="var(--d-blue)"/>
+<circle cx="492.11" cy="184.18" r="2.90" fill="var(--d-blue)"/>
+<circle cx="443.45" cy="211.39" r="2.90" fill="var(--d-blue)"/>
+<circle cx="570.37" cy="182.63" r="2.90" fill="var(--d-blue)"/>
+<circle cx="488.60" cy="139.75" r="2.90" fill="var(--d-blue)"/>
+<circle cx="488.24" cy="65.03" r="2.90" fill="var(--d-blue)"/>
+<rect x="436" y="258" width="178" height="178" rx="8" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.4"/>
+<circle cx="452.50" cy="419.50" r="2.85" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="452.50" cy="405.00" r="2.93" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="452.50" cy="390.50" r="2.83" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="452.50" cy="376.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="452.50" cy="361.50" r="2.01" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="452.50" cy="347.00" r="2.22" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="452.50" cy="332.50" r="3.71" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="452.50" cy="318.00" r="3.21" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="452.50" cy="303.50" r="1.12" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="452.50" cy="289.00" r="3.69" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="452.50" cy="274.50" r="3.86" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="467.00" cy="419.50" r="2.57" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="467.00" cy="405.00" r="1.64" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="467.00" cy="390.50" r="2.98" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="467.00" cy="376.00" r="3.00" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="467.00" cy="361.50" r="3.98" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="467.00" cy="347.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="467.00" cy="332.50" r="2.75" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="467.00" cy="318.00" r="2.13" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="467.00" cy="303.50" r="3.93" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="467.00" cy="289.00" r="2.42" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="467.00" cy="274.50" r="2.46" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="481.50" cy="419.50" r="3.14" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="481.50" cy="405.00" r="1.82" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="481.50" cy="390.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="481.50" cy="376.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="481.50" cy="361.50" r="2.00" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="481.50" cy="347.00" r="4.62" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="481.50" cy="332.50" r="2.58" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="481.50" cy="318.00" r="5.31" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="481.50" cy="303.50" r="0.89" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="481.50" cy="289.00" r="3.41" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="481.50" cy="274.50" r="1.46" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="496.00" cy="419.50" r="1.80" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="496.00" cy="405.00" r="4.91" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="496.00" cy="390.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="496.00" cy="376.00" r="2.19" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="496.00" cy="361.50" r="3.12" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="496.00" cy="332.50" r="2.79" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="496.00" cy="318.00" r="1.95" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="496.00" cy="303.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="496.00" cy="289.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="496.00" cy="274.50" r="2.34" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="510.50" cy="419.50" r="1.80" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="510.50" cy="405.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="510.50" cy="390.50" r="3.63" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="510.50" cy="318.00" r="1.78" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="510.50" cy="303.50" r="2.46" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="510.50" cy="289.00" r="4.99" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="510.50" cy="274.50" r="3.81" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="525.00" cy="419.50" r="1.21" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="525.00" cy="405.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="525.00" cy="390.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="525.00" cy="303.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="525.00" cy="289.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="525.00" cy="274.50" r="1.21" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="539.50" cy="419.50" r="3.81" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="539.50" cy="405.00" r="4.99" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="539.50" cy="390.50" r="2.46" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="539.50" cy="376.00" r="1.78" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="539.50" cy="303.50" r="3.63" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="539.50" cy="289.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="539.50" cy="274.50" r="1.80" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="554.00" cy="419.50" r="2.34" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="554.00" cy="405.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="554.00" cy="390.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="554.00" cy="376.00" r="1.95" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="554.00" cy="361.50" r="2.79" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="554.00" cy="332.50" r="3.12" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="554.00" cy="318.00" r="2.19" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="554.00" cy="303.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="554.00" cy="289.00" r="4.91" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="554.00" cy="274.50" r="1.80" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="568.50" cy="419.50" r="1.46" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="568.50" cy="405.00" r="3.41" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="568.50" cy="390.50" r="0.89" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="568.50" cy="376.00" r="5.31" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="568.50" cy="361.50" r="2.58" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="568.50" cy="347.00" r="4.62" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="568.50" cy="332.50" r="2.00" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="568.50" cy="318.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="568.50" cy="303.50" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="568.50" cy="289.00" r="1.82" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="568.50" cy="274.50" r="3.14" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="583.00" cy="419.50" r="2.46" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="583.00" cy="405.00" r="2.42" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="583.00" cy="390.50" r="3.93" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="583.00" cy="376.00" r="2.13" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="583.00" cy="361.50" r="2.75" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="583.00" cy="347.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="583.00" cy="332.50" r="3.98" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="583.00" cy="318.00" r="3.00" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="583.00" cy="303.50" r="2.98" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="583.00" cy="289.00" r="1.64" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="583.00" cy="274.50" r="2.57" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="597.50" cy="419.50" r="3.86" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="597.50" cy="405.00" r="3.69" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="597.50" cy="390.50" r="1.12" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="597.50" cy="376.00" r="3.21" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="597.50" cy="361.50" r="3.71" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="597.50" cy="347.00" r="2.22" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="597.50" cy="332.50" r="2.01" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="597.50" cy="318.00" r="5.35" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="597.50" cy="303.50" r="2.83" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="597.50" cy="289.00" r="2.93" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="597.50" cy="274.50" r="2.85" fill="var(--d-ink)" opacity="0.78"/>
+<circle cx="525" cy="347" r="30.45" fill="none" stroke="var(--d-teal)" stroke-width="1.8" stroke-dasharray="4 4"/>
+</svg></a></figure>
+
+<p><em>图为本文在周期方形区域内计算的示例。下排用同一标尺画出按点数归一化的功率，圆点越大，功率越高。中心的零频已省略。</em></p>
+<p>为什么抽走一些点，低频反倒强了？看频谱中心右边一格。这个频率对应的波从采样区域的左边到右边刚好走完一个周期。两个点横向相隔半个周期，它们在这个频率上的相位就正好相反，贡献相加为零。算整张表时，48 个点的贡献加起来几乎完全抵消。抽走一半，剩下那些点的贡献就未必还能抵消了。</p>
+<h2 id="把两档频谱一起算"><a href="#把两档频谱一起算" class="headerlink" title="把两档频谱一起算"></a>把两档频谱一起算</h2><p>Marin Moran、William Donnelly 和 Alan Wolfe 的做法是直接把低频功率写进损失函数，用梯度下降调整采样点的位置。哪些点在运行时会一起用，生成时就把哪些点放在一起算频谱。<a target="_blank" rel="noopener" href="https://sa2026.conference-schedule.org/presentation/?id=papers_2007&sess=sess104">SIGGRAPH Asia 会议摘要</a></p>
+<p>图里这张表每移动一次点位，都要算两遍频谱。第一遍只用前 24 个点，计算虚线圈内的低频功率。第二遍用全部 48 个点，在每个频率上把 48 份贡献加起来，再取模平方。这一遍约束的频带比虚线圈稍宽。两项都计入损失，挪动前 24 个点中的任何一个，优化器都得兼顾两档的频谱。挪动后 24 个点时就自由一些，可以继续压低整张表的低频功率，前 24 个点之间已经形成的抵消也能保住。</p>
+<p>对需要分批追加样本的积分器，我觉得这种做法比给每一档单独做张蓝噪声表更实用。换一张独立生成的表，采样位置通常也跟着换。两档共用前 24 个点，对同一个积分追加采样时，已经算出的函数值就能接着用，只需在另外 24 个位置求值。不过，在哪些点数停下来，制表时就得考虑好。只优化 24 和 48 两档，中途停在第 36 个点，这 36 个点的低频功率就没有专门约束过。</p>
+
+      </div>
+      
+        <p class="post-license">
+          <span data-ui-lang="zh-CN">本文采用</span><span data-ui-lang="en">Licensed under</span>
+          <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="license noopener">CC BY-NC 4.0</a>
+          <span data-ui-lang="zh-CN">许可</span><span data-ui-lang="en"></span>
+        </p>
+      
+    </div>
+
+    <footer class="post-footer">
+      
+        <div class="post-tags">
+          
+            <a class="chip px" href="/tags/%E8%93%9D%E5%99%AA%E5%A3%B0/">#蓝噪声</a>
+          
+            <a class="chip px" href="/tags/%E9%87%87%E6%A0%B7/">#采样</a>
+          
+            <a class="chip px" href="/tags/SIGGRAPH-Asia/">#SIGGRAPH Asia</a>
+          
+        </div>
+      
+      
+      <nav class="post-nav" data-i18n-aria-label="post.navigation" aria-label="文章导航">
+        <span></span>
+        
+          <a class="post-nav__item post-nav__next card" data-tilt href="/2026/11/20/rendering-digest-2026-11-20/">
+            <span class="card__inner">
+              <span class="post-nav__label px"><span data-ui-lang="zh-CN">下一篇</span><span data-ui-lang="en">Older</span> · 2026-11-20</span>
+              <span class="post-nav__title">Gelly 的屏幕空间流体渲染</span>
+              <span class="card__foil" aria-hidden="true"></span>
+            </span>
+          </a>
+        
+      </nav>
+      
+    </footer>
+
+    
+
+<section class="comments panel" id="comments"
+  data-repo="FrostyLeaves/frostyleaves.github.io"
+  data-issue-term="og:title"
+  data-label="utterances"></section>
+
+
+  </div>
+
+  
+  <aside class="post-aside">
+    
+
+<nav class="reading-rail" data-i18n-aria-label="post.toc" aria-label="目录">
+  <div class="reading-rail__head px">
+    <span><span data-ui-lang="zh-CN">目录</span><span data-ui-lang="en">Contents</span></span>
+    <span class="reading-rail__percent" data-reading-percent aria-hidden="true">000%</span>
+  </div>
+  <div class="reading-rail__stage">
+    <div class="reading-rail__chapters"><ol class="toc-list"><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E9%87%87%E6%A0%B7%E8%A1%A8%E6%8A%BD%E6%8E%89%E4%B8%80%E5%8D%8A%E4%BB%A5%E5%90%8E"><span class="toc-list-text">采样表抽掉一半以后</span></a></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E6%8A%8A%E4%B8%A4%E6%A1%A3%E9%A2%91%E8%B0%B1%E4%B8%80%E8%B5%B7%E7%AE%97"><span class="toc-list-text">把两档频谱一起算</span></a></li></ol></div>
+    <div class="reading-rail__ruler" role="scrollbar" tabindex="0" aria-controls="drift-post-content" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria-label="post.reading_progress" aria-label="阅读进度">
+      <div class="reading-rail__ticks" aria-hidden="true">
+        
+        <span class="reading-rail__tick is-major" style="top: 0%"><b>0</b></span>
+        
+        <span class="reading-rail__tick" style="top: 1%"></span>
+        
+        <span class="reading-rail__tick" style="top: 2%"></span>
+        
+        <span class="reading-rail__tick" style="top: 3%"></span>
+        
+        <span class="reading-rail__tick" style="top: 4%"></span>
+        
+        <span class="reading-rail__tick" style="top: 5%"></span>
+        
+        <span class="reading-rail__tick" style="top: 6%"></span>
+        
+        <span class="reading-rail__tick" style="top: 7%"></span>
+        
+        <span class="reading-rail__tick" style="top: 8%"></span>
+        
+        <span class="reading-rail__tick" style="top: 9%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 10%"><b>10</b></span>
+        
+        <span class="reading-rail__tick" style="top: 11%"></span>
+        
+        <span class="reading-rail__tick" style="top: 12%"></span>
+        
+        <span class="reading-rail__tick" style="top: 13%"></span>
+        
+        <span class="reading-rail__tick" style="top: 14%"></span>
+        
+        <span class="reading-rail__tick" style="top: 15%"></span>
+        
+        <span class="reading-rail__tick" style="top: 16%"></span>
+        
+        <span class="reading-rail__tick" style="top: 17%"></span>
+        
+        <span class="reading-rail__tick" style="top: 18%"></span>
+        
+        <span class="reading-rail__tick" style="top: 19%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 20%"><b>20</b></span>
+        
+        <span class="reading-rail__tick" style="top: 21%"></span>
+        
+        <span class="reading-rail__tick" style="top: 22%"></span>
+        
+        <span class="reading-rail__tick" style="top: 23%"></span>
+        
+        <span class="reading-rail__tick" style="top: 24%"></span>
+        
+        <span class="reading-rail__tick" style="top: 25%"></span>
+        
+        <span class="reading-rail__tick" style="top: 26%"></span>
+        
+        <span class="reading-rail__tick" style="top: 27%"></span>
+        
+        <span class="reading-rail__tick" style="top: 28%"></span>
+        
+        <span class="reading-rail__tick" style="top: 29%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 30%"><b>30</b></span>
+        
+        <span class="reading-rail__tick" style="top: 31%"></span>
+        
+        <span class="reading-rail__tick" style="top: 32%"></span>
+        
+        <span class="reading-rail__tick" style="top: 33%"></span>
+        
+        <span class="reading-rail__tick" style="top: 34%"></span>
+        
+        <span class="reading-rail__tick" style="top: 35%"></span>
+        
+        <span class="reading-rail__tick" style="top: 36%"></span>
+        
+        <span class="reading-rail__tick" style="top: 37%"></span>
+        
+        <span class="reading-rail__tick" style="top: 38%"></span>
+        
+        <span class="reading-rail__tick" style="top: 39%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 40%"><b>40</b></span>
+        
+        <span class="reading-rail__tick" style="top: 41%"></span>
+        
+        <span class="reading-rail__tick" style="top: 42%"></span>
+        
+        <span class="reading-rail__tick" style="top: 43%"></span>
+        
+        <span class="reading-rail__tick" style="top: 44%"></span>
+        
+        <span class="reading-rail__tick" style="top: 45%"></span>
+        
+        <span class="reading-rail__tick" style="top: 46%"></span>
+        
+        <span class="reading-rail__tick" style="top: 47%"></span>
+        
+        <span class="reading-rail__tick" style="top: 48%"></span>
+        
+        <span class="reading-rail__tick" style="top: 49%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 50%"><b>50</b></span>
+        
+        <span class="reading-rail__tick" style="top: 51%"></span>
+        
+        <span class="reading-rail__tick" style="top: 52%"></span>
+        
+        <span class="reading-rail__tick" style="top: 53%"></span>
+        
+        <span class="reading-rail__tick" style="top: 54%"></span>
+        
+        <span class="reading-rail__tick" style="top: 55%"></span>
+        
+        <span class="reading-rail__tick" style="top: 56%"></span>
+        
+        <span class="reading-rail__tick" style="top: 57%"></span>
+        
+        <span class="reading-rail__tick" style="top: 58%"></span>
+        
+        <span class="reading-rail__tick" style="top: 59%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 60%"><b>60</b></span>
+        
+        <span class="reading-rail__tick" style="top: 61%"></span>
+        
+        <span class="reading-rail__tick" style="top: 62%"></span>
+        
+        <span class="reading-rail__tick" style="top: 63%"></span>
+        
+        <span class="reading-rail__tick" style="top: 64%"></span>
+        
+        <span class="reading-rail__tick" style="top: 65%"></span>
+        
+        <span class="reading-rail__tick" style="top: 66%"></span>
+        
+        <span class="reading-rail__tick" style="top: 67%"></span>
+        
+        <span class="reading-rail__tick" style="top: 68%"></span>
+        
+        <span class="reading-rail__tick" style="top: 69%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 70%"><b>70</b></span>
+        
+        <span class="reading-rail__tick" style="top: 71%"></span>
+        
+        <span class="reading-rail__tick" style="top: 72%"></span>
+        
+        <span class="reading-rail__tick" style="top: 73%"></span>
+        
+        <span class="reading-rail__tick" style="top: 74%"></span>
+        
+        <span class="reading-rail__tick" style="top: 75%"></span>
+        
+        <span class="reading-rail__tick" style="top: 76%"></span>
+        
+        <span class="reading-rail__tick" style="top: 77%"></span>
+        
+        <span class="reading-rail__tick" style="top: 78%"></span>
+        
+        <span class="reading-rail__tick" style="top: 79%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 80%"><b>80</b></span>
+        
+        <span class="reading-rail__tick" style="top: 81%"></span>
+        
+        <span class="reading-rail__tick" style="top: 82%"></span>
+        
+        <span class="reading-rail__tick" style="top: 83%"></span>
+        
+        <span class="reading-rail__tick" style="top: 84%"></span>
+        
+        <span class="reading-rail__tick" style="top: 85%"></span>
+        
+        <span class="reading-rail__tick" style="top: 86%"></span>
+        
+        <span class="reading-rail__tick" style="top: 87%"></span>
+        
+        <span class="reading-rail__tick" style="top: 88%"></span>
+        
+        <span class="reading-rail__tick" style="top: 89%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 90%"><b>90</b></span>
+        
+        <span class="reading-rail__tick" style="top: 91%"></span>
+        
+        <span class="reading-rail__tick" style="top: 92%"></span>
+        
+        <span class="reading-rail__tick" style="top: 93%"></span>
+        
+        <span class="reading-rail__tick" style="top: 94%"></span>
+        
+        <span class="reading-rail__tick" style="top: 95%"></span>
+        
+        <span class="reading-rail__tick" style="top: 96%"></span>
+        
+        <span class="reading-rail__tick" style="top: 97%"></span>
+        
+        <span class="reading-rail__tick" style="top: 98%"></span>
+        
+        <span class="reading-rail__tick" style="top: 99%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 100%"><b>100</b></span>
+        
+      </div>
+      <span class="reading-rail__cursor" aria-hidden="true"></span>
+    </div>
+  </div>
+  <div class="reading-rail__hint"><span data-ui-lang="zh-CN">拖动刻度跳转 · 点击章节定位</span><span data-ui-lang="en">Drag the ruler · Click a chapter</span></div>
+</nav>
+
+
+  </aside>
+  
+</article>
+
+  </main>
+  
+<footer class="site-footer">
+  <div class="site-footer__inner">
+    <span class="site-footer__mark" aria-hidden="true"><svg viewBox="0 0 12 12" width="24" height="24" shape-rendering="crispEdges" fill="currentColor"><rect x="5" y="1" width="2" height="10"/><rect x="1" y="5" width="10" height="2"/><rect x="3" y="3" width="1" height="1"/><rect x="8" y="3" width="1" height="1"/><rect x="3" y="8" width="1" height="1"/><rect x="8" y="8" width="1" height="1"/></svg></span>
+    <span>© 2025–2026 DoubleYe</span>
+    <span class="site-footer__links">
+      
+      <a target="_blank" rel="noopener" href="https://doubleye.me/blog/atom.xml">RSS</a>
+      <a href="https://hexo.io" target="_blank" rel="noopener"><span data-ui-lang="zh-CN">由 Hexo 驱动</span><span data-ui-lang="en">Powered by Hexo</span></a>
+    </span>
+  </div>
+</footer>
+
+  
+<script src="/js/language.js"></script>
+
+  
+<script src="/js/background.js"></script>
+
+  
+<script src="/js/theme.js"></script>
+
+  
+<script src="/js/reading-progress.js"></script>
+
+  
+
+</body>
+</html>
