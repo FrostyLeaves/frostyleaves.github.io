@@ -19,6 +19,28 @@
     <category term="SIGGRAPH Asia"/>
   </entry>
   <entry>
+    <title>用可微神经渲染代理给复杂场景调灯</title>
+    <id>https://doubleye.me/blog/2026/11/22/rendering-digest-2026-11-22/</id>
+    <link href="https://doubleye.me/blog/2026/11/22/rendering-digest-2026-11-22/"/>
+    <published>2026-11-22T00:00:00.000Z</published>
+    <updated>2026-11-22T00:00:00.000Z</updated>
+    <summary type="text">Disney 的可微神经渲染代理（NRP）用于离线动画的交互式布光。每个代理对应一个固定机位，调灯时沿用训练时的物体摆放、几何形状和材质。灯光师可以在同一个镜头上反复试灯，挪动光源就能预览阴影和间接光的变化，也可以在画面上涂出想要的光照，让系统反求灯光参数。 Disney Research 项目页</summary>
+    <category term="离线渲染"/>
+    <category term="路径追踪"/>
+    <category term="神经渲染"/>
+  </entry>
+  <entry>
+    <title>稀疏探针 3D Radiance Cascades</title>
+    <id>https://doubleye.me/blog/2026/11/21/rendering-digest-2026-11-21/</id>
+    <link href="https://doubleye.me/blog/2026/11/21/rendering-digest-2026-11-21/"/>
+    <published>2026-11-21T00:00:00.000Z</published>
+    <updated>2026-11-21T00:00:00.000Z</updated>
+    <summary type="text">Jack Tollenaar 在 Unreal 里实现了 Split Radiance Cascades，用硬件光追计算三维场景的间接光。射线从画面上看得见的表面发出，探针把附近像素追到的光存起来，供它们一起用。一条射线只需找到第一次命中，就能给好几层探针提供样本。Unreal 实现笔记</summary>
+    <category term="光线追踪"/>
+    <category term="全局光照"/>
+    <category term="Radiance Cascades"/>
+  </entry>
+  <entry>
     <title>Gelly 的屏幕空间流体渲染</title>
     <id>https://doubleye.me/blog/2026/11/20/rendering-digest-2026-11-20/</id>
     <link href="https://doubleye.me/blog/2026/11/20/rendering-digest-2026-11-20/"/>

@@ -1,0 +1,44 @@
+<svg style="--diagram-background:#222426;--diagram-text:#e6e4e0;--diagram-accent:#f3b958;--diagram-teal:#4bc292;--diagram-blue:#009dff;--diagram-purple:#8867a5;--diagram-orange:#f3b958" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 248" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="ray-intervals-title ray-intervals-desc">
+<title id="ray-intervals-title">一条在中段撞墙的采样射线</title>
+<desc id="ray-intervals-desc">从左侧可见表面发出的射线穿过第一道距离分界，在第二段的墙面结束。墙后的第三段没有这条射线的样本。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<rect width="600" height="248" rx="12" fill="var(--d-bg)"/>
+<g fill="none" stroke="var(--d-border)" stroke-width="2" stroke-dasharray="5 5">
+  <path d="M211 38V206"/>
+  <path d="M421 38V206"/>
+</g>
+<path d="M25 179H125L154 197H25Z" fill="var(--d-surface)" stroke="var(--d-muted)" stroke-width="2"/>
+<g fill="var(--d-surface)" stroke="var(--d-muted)" stroke-width="2">
+  <path d="M363 68L387 62V189L363 195Z"/>
+  <path d="M363 98L387 92M363 129L387 123M363 160L387 154"/>
+</g>
+<path d="M65 179L363 114" stroke="var(--d-teal)" stroke-width="4" fill="none"/>
+<path d="M270 127L289 130L274 140" fill="var(--d-teal)"/>
+<circle cx="65" cy="179" r="6" fill="var(--d-blue)" stroke="var(--d-bg)" stroke-width="2"/>
+<circle cx="363" cy="114" r="7" fill="var(--d-orange)" stroke="var(--d-bg)" stroke-width="2"/>
+<g fill="var(--d-ink)" font-size="20">
+  <text x="38" y="150">表面像素</text>
+  <text x="346" y="48">墙面</text>
+</g>
+<g fill="var(--d-muted)" text-anchor="middle" font-size="21">
+  <text x="114" y="232">近段</text>
+  <text x="315" y="232">中段</text>
+  <text x="500" y="232">远段</text>
+</g>
+</svg>
