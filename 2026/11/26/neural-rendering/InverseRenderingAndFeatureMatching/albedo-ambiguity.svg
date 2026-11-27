@@ -1,0 +1,56 @@
+<svg style="--diagram-background:#222426;--diagram-text:#e6e4e0;--diagram-accent:#f3b958;--diagram-teal:#4bc292;--diagram-blue:#009dff;--diagram-purple:#8867a5;--diagram-orange:#f3b958" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 270" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="albedo-ambiguity-title albedo-ambiguity-desc">
+<title id="albedo-ambiguity-title">反照率与光照的歧义</title>
+<desc id="albedo-ambiguity-desc">左边是弱光照在白墙上，右边是强光照在灰墙上，两种情况下相机记录到的像素亮度相同。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<defs><marker id="albedo-ambiguity-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<rect x="0" y="0" width="1080" height="270" rx="0" fill="var(--d-bg)" stroke="none" stroke-width="1.4"/>
+<path d="M99.0 140.0 L109.0 140.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M93.4 153.4 L100.5 160.5" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M80.0 159.0 L80.0 169.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M66.6 153.4 L59.5 160.5" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M61.0 140.0 L51.0 140.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M66.6 126.6 L59.5 119.5" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M80.0 121.0 L80.0 111.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M93.4 126.6 L100.5 119.5" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<circle cx="80" cy="140" r="13" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<path d="M132 140 L188 140" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#albedo-ambiguity-arrow)"/>
+<rect x="200" y="85" width="120" height="110" rx="4" fill="color-mix(in srgb, var(--d-ink) 6%, var(--d-bg))" stroke="var(--d-border)" stroke-width="1.4"/>
+<path d="M330 140 L382 140" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#albedo-ambiguity-arrow)"/>
+<rect x="392" y="110" width="60" height="60" rx="0" fill="color-mix(in srgb, var(--d-ink) 24%, var(--d-bg))" stroke="var(--d-ink)" stroke-width="1.6"/>
+<text x="80" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">弱光</text>
+<text x="260" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">白墙</text>
+<text x="422" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">像素</text>
+<path d="M653.0 140.0 L663.0 140.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M643.3 163.3 L650.4 170.4" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M620.0 173.0 L620.0 183.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M596.7 163.3 L589.6 170.4" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M587.0 140.0 L577.0 140.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M596.7 116.7 L589.6 109.6" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M620.0 107.0 L620.0 97.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M643.3 116.7 L650.4 109.6" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<circle cx="620" cy="140" r="27" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<path d="M672 140 L728 140" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#albedo-ambiguity-arrow)"/>
+<rect x="740" y="85" width="120" height="110" rx="4" fill="color-mix(in srgb, var(--d-ink) 42%, var(--d-bg))" stroke="var(--d-border)" stroke-width="1.4"/>
+<path d="M870 140 L922 140" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#albedo-ambiguity-arrow)"/>
+<rect x="932" y="110" width="60" height="60" rx="0" fill="color-mix(in srgb, var(--d-ink) 24%, var(--d-bg))" stroke="var(--d-ink)" stroke-width="1.6"/>
+<text x="620" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">强光</text>
+<text x="800" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">灰墙</text>
+<text x="962" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">像素</text>
+<path d="M540 60 L540 250" fill="none" stroke="var(--d-border)" stroke-width="1.4" stroke-dasharray="6 6"/>
+</svg>

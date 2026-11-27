@@ -5,8 +5,20 @@
   <id>https://doubleye.me/blog/atom.xml</id>
   <link href="https://doubleye.me/blog/"/>
   <link href="https://doubleye.me/blog/atom.xml" rel="self" type="application/atom+xml"/>
-  <updated>2026-11-23T00:00:00.000Z</updated>
+  <updated>2026-11-26T12:00:00.000Z</updated>
   <author><name>DoubleYe</name></author>
+  <entry>
+    <title>逆渲染与图像特征匹配</title>
+    <id>https://doubleye.me/blog/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/</id>
+    <link href="https://doubleye.me/blog/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/"/>
+    <published>2026-11-26T12:00:00.000Z</published>
+    <updated>2026-11-26T12:00:00.000Z</updated>
+    <summary type="text">渲染是在给定几何、材质、光照和相机的条件下算出每个像素的颜色，也就是把场景变成图像。逆渲染走反方向，在给定一组照片的基础上把能拍出这些照片的场景反推出来。NeRF 和 3DGS 是这个方向上最出名的两个结果，它们能把手机绕物体拍一圈得到的照片变成一个可以从任意角度观看的三维场景。 这篇先讲为什么值得把渲染反过来做以及这件事难在哪里，再拆开整条重建流程里最靠前的一环，也就是在不同照片里找出同一个点。</summary>
+    <category term="神经渲染"/>
+    <category term="逆渲染"/>
+    <category term="计算机视觉"/>
+    <category term="SIFT"/>
+  </entry>
   <entry>
     <title>可调密度的蓝噪声采样</title>
     <id>https://doubleye.me/blog/2026/11/23/rendering-digest-2026-11-23/</id>

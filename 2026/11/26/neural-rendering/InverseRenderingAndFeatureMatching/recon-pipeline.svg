@@ -1,0 +1,44 @@
+<svg style="--diagram-background:#222426;--diagram-text:#e6e4e0;--diagram-accent:#f3b958;--diagram-teal:#4bc292;--diagram-blue:#009dff;--diagram-purple:#8867a5;--diagram-orange:#f3b958" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 300" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="recon-pipeline-title recon-pipeline-desc">
+<title id="recon-pipeline-title">从照片到 NeRF 和 3DGS 的依赖关系</title>
+<desc id="recon-pipeline-desc">多视角照片先经过特征检测与匹配，再由 SfM 算出相机位姿和稀疏点云。NeRF 以相机位姿为输入；3DGS 同时使用相机位姿和稀疏点云。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<defs><marker id="recon-pipeline-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<rect x="0" y="0" width="1080" height="300" fill="var(--d-bg)"/>
+<rect x="30" y="122" width="140" height="56" rx="8" fill="color-mix(in srgb, var(--d-blue) 22%, var(--d-bg))" stroke="var(--d-blue)" stroke-width="1.5"/>
+<text x="100.0" y="157.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">多视角照片</text>
+<rect x="215" y="122" width="170" height="56" rx="8" fill="color-mix(in srgb, var(--d-orange) 22%, var(--d-bg))" stroke="var(--d-orange)" stroke-width="1.5"/>
+<text x="300.0" y="157.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">特征检测与匹配</text>
+<rect x="430" y="122" width="110" height="56" rx="8" fill="color-mix(in srgb, var(--d-blue) 22%, var(--d-bg))" stroke="var(--d-blue)" stroke-width="1.5"/>
+<text x="485.0" y="157.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">SfM</text>
+<rect x="600" y="52" width="150" height="56" rx="8" fill="color-mix(in srgb, var(--d-teal) 22%, var(--d-bg))" stroke="var(--d-teal)" stroke-width="1.5"/>
+<text x="675.0" y="87.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">相机位姿</text>
+<rect x="600" y="192" width="150" height="56" rx="8" fill="color-mix(in srgb, var(--d-teal) 22%, var(--d-bg))" stroke="var(--d-teal)" stroke-width="1.5"/>
+<text x="675.0" y="227.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">稀疏点云</text>
+<rect x="840" y="52" width="200" height="56" rx="8" fill="color-mix(in srgb, var(--d-purple) 22%, var(--d-bg))" stroke="var(--d-purple)" stroke-width="1.5"/>
+<text x="940.0" y="87.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">NeRF</text>
+<rect x="840" y="192" width="200" height="56" rx="8" fill="color-mix(in srgb, var(--d-purple) 22%, var(--d-bg))" stroke="var(--d-purple)" stroke-width="1.5"/>
+<text x="940.0" y="227.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">3DGS</text>
+<path d="M170 150 L211 150" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#recon-pipeline-arrow)"/>
+<path d="M385 150 L426 150" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#recon-pipeline-arrow)"/>
+<path d="M540 138 L596 92" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#recon-pipeline-arrow)"/>
+<path d="M540 162 L596 208" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#recon-pipeline-arrow)"/>
+<path d="M750 80 L836 80" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#recon-pipeline-arrow)"/>
+<path d="M750 220 L836 220" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#recon-pipeline-arrow)"/>
+<path d="M750 96 L836 200" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#recon-pipeline-arrow)"/>
+</svg>

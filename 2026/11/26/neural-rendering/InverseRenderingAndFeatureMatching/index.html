@@ -1,0 +1,1351 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN" data-palette="blue" data-palette-pref="auto" data-background="sky" data-mode="day" data-mode-pref="day">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>逆渲染与图像特征匹配 · DoubleYe</title>
+  
+  <meta name="theme-color" content="#f0eee8">
+  <meta name="description" content="渲染是在给定几何、材质、光照和相机的条件下算出每个像素的颜色，也就是把场景变成图像。逆渲染走反方向，在给定一组照片的基础上把能拍出这些照片的场景反推出来。NeRF 和 3DGS 是这个方向上最出名的两个结果，它们能把手机绕物体拍一圈得到的照片变成一个可以从任意角度观看的三维场景。 这篇先讲为什么值得把渲染反过来做以及这件事难在哪里，再拆开整条重建流程里最靠前的一环，也就是在不同照片里找出同一个点。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="逆渲染与图像特征匹配">
+<meta property="og:url" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/index.html">
+<meta property="og:site_name" content="DoubleYe">
+<meta property="og:description" content="渲染是在给定几何、材质、光照和相机的条件下算出每个像素的颜色，也就是把场景变成图像。逆渲染走反方向，在给定一组照片的基础上把能拍出这些照片的场景反推出来。NeRF 和 3DGS 是这个方向上最出名的两个结果，它们能把手机绕物体拍一圈得到的照片变成一个可以从任意角度观看的三维场景。 这篇先讲为什么值得把渲染反过来做以及这件事难在哪里，再拆开整条重建流程里最靠前的一环，也就是在不同照片里找出同一个点。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/acu-notre-dame.jpg">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dice-capture-steps.jpg">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dice-days-per-asset.jpg">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dice-location-vs-game.jpg">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/blocknerf-overview.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-forward-inverse.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/belhumeur-gbr-heads.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/adelson-edges.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-harris-pipeline.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-harris-example.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-recognition.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-characteristic-scale-photos.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-characteristic-scale.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-dog-pyramid.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-extrema.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-keypoint-selection.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-rotated-pair.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ipol-orientation-histogram.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ipol-patches.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/mops-oriented-patches.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-sift-orientation.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-descriptor.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-sift-descriptor.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/superpoint-qualitative.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/superglue-correspondences.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/loftr-comparison.png">
+<meta property="og:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dust3r-overview.png">
+<meta property="article:published_time" content="2026-11-26T12:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-27T07:36:57.824Z">
+<meta property="article:author" content="DoubleYe">
+<meta property="article:tag" content="SIFT">
+<meta property="article:tag" content="神经渲染">
+<meta property="article:tag" content="计算机视觉">
+<meta property="article:tag" content="逆渲染">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://frostyleaves.github.io/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/acu-notre-dame.jpg">
+  
+    <link rel="icon" href="/images/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="192x192" href="/images/favicon-192x192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <link rel="alternate" type="application/atom+xml" title="DoubleYe" href="https://doubleye.me/blog/atom.xml">
+  
+<link rel="stylesheet" href="/css/fonts.css">
+
+  
+<link rel="stylesheet" href="/css/main.css">
+
+  <style id="palette-css">:root,:root[data-palette="blue"]{--accent:#009dff;--bg-1:#009dff;--bg-2:#1f4f77;--bg-3:#1c2628}
+.tone-blue{--tone:#009dff}
+:root[data-palette="green"]{--accent:#4bc292;--bg-1:#4bc292;--bg-2:#1f5e4a;--bg-3:#1c2628}
+.tone-green{--tone:#4bc292}
+:root[data-palette="gold"]{--accent:#f3b958;--bg-1:#f3b958;--bg-2:#7e5a1e;--bg-3:#1c2628}
+.tone-gold{--tone:#f3b958}
+:root[data-palette="red"]{--accent:#fe5f55;--bg-1:#fe5f55;--bg-2:#6e2a26;--bg-3:#1c2628}
+.tone-red{--tone:#fe5f55}</style>
+  <style id="language-css">:root[lang="zh-CN"] [data-ui-lang]:not([data-ui-lang="zh-CN"]){display:none}
+:root[lang="en"] [data-ui-lang]:not([data-ui-lang="en"]){display:none}</style>
+  <script>
+    (function () {
+      // Keep reader preferences when upgrading from the theme's former name.
+      function migrate(storage, names) {
+        names.forEach(function (name) {
+          var key = 'drift-' + name;
+          if (storage.getItem(key) !== null) return;
+          var previous = storage.getItem('doubleye-' + name);
+          if (previous !== null) storage.setItem(key, previous);
+        });
+      }
+      try { migrate(localStorage, ['palette', 'background', 'mode']); } catch (e) { /* storage may be blocked */ }
+      try { migrate(sessionStorage, ['bg-time']); } catch (e) { /* storage may be blocked */ }
+      var root = document.documentElement;
+      var languages = ["zh-CN","en"], language = null;
+      try { language = localStorage.getItem('drift-language'); } catch (e) { /* storage may be blocked */ }
+      root.lang = languages.indexOf(language) >= 0 ? language : "zh-CN";
+      var names = ["blue","green","gold","red"], auto = 'blue', pref = null;
+      try { pref = localStorage.getItem('drift-palette'); } catch (e) { pref = null; }
+      if (names.indexOf(pref) < 0) pref = 'auto';
+      root.setAttribute('data-palette', pref === 'auto' ? auto : pref);
+      root.setAttribute('data-palette-pref', pref);
+      var scenes = ["sky","ocean"], scene = null, mode = null;
+      try { scene = localStorage.getItem('drift-background'); mode = localStorage.getItem('drift-mode'); } catch (e) { scene = null; mode = null; }
+      if (scenes.indexOf(scene) < 0) scene = 'sky';
+      if (mode !== 'auto' && mode !== 'day' && mode !== 'night') mode = 'day';
+      root.setAttribute('data-mode-pref', mode);
+      if (mode === 'auto') mode = window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches ? 'day' : 'night';
+      root.setAttribute('data-background', scene);
+      root.setAttribute('data-mode', mode);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', mode === 'day' ? '#f0eee8' : '#191a1c');
+    })();
+    window.__THEME = {
+      palettes: {"blue":{"colors":["#009dff","#1f4f77","#1c2628"],"accent":"#009dff"},"green":{"colors":["#4bc292","#1f5e4a","#1c2628"],"accent":"#4bc292"},"gold":{"colors":["#f3b958","#7e5a1e","#1c2628"],"accent":"#f3b958"},"red":{"colors":["#fe5f55","#6e2a26","#1c2628"],"accent":"#fe5f55"}},
+      auto: 'blue',
+      labels: {"auto":"自动","toggle":"切换配色","copy":"复制","copied":"已复制","sceneToggle":"切换背景","scenes":{"sky":"天空","ocean":"海洋"},"modeToggle":"切换日夜","modes":{"auto":"自动","day":"日间","night":"夜间"},"blue":"湖蓝","green":"青翠","gold":"琥珀","red":"绯红"},
+      background: {"enable":true,"style":"sky","styles":["sky","ocean"],"mode":"day","speed":1,"fps":30,"pixel_filter":740},
+      juice: {"tilt":true,"wobble":true,"foil":"pixel-glass","text":"titles"},
+      i18n: {"languages":["zh-CN","en"],"default":"zh-CN","dictionaries":{"zh-CN":{"nav.home":"首页","nav.posts":"文章","nav.categories":"分类","nav.tags":"标签","nav.archives":"归档","language.toggle":"切换语言","language.name":"中文","language.short":"中","pagination":"翻页","hero.posts":"篇文章","hero.categories":"个分类","hero.tags":"个标签","post.navigation":"文章导航","post.toc":"目录","post.reading_progress":"阅读进度","post.reading_hint":"拖动刻度跳转 · 点击章节定位","post.updated":"更新于","post.words":"字","post.minutes":"分钟","post.prev":"上一篇","post.next":"下一篇","post.license_prefix":"本文采用","post.license_suffix":"许可","post.copy":"复制","post.copied":"已复制","post.scroll_down":"向下滚动","post.tags":"标签","archive.title":"归档","archive.total_prefix":"共","archive.total_suffix":"篇","category.title":"分类","tag.title":"标签","footer.powered":"由 Hexo 驱动","palette.toggle":"切换配色","palette.auto":"自动","palette.blue":"湖蓝","palette.green":"青翠","palette.gold":"琥珀","palette.red":"绯红","background.toggle":"切换背景","background.sky":"天空","background.ocean":"海洋","mode.toggle":"切换日夜","mode.auto":"自动","mode.day":"日间","mode.night":"夜间","error404.title":"页面不存在","error404.description":"你访问的页面可能已被移动或删除。","error404.home":"返回首页","skip":"跳到正文"},"en":{"nav.home":"Home","nav.posts":"Posts","nav.categories":"Categories","nav.tags":"Tags","nav.archives":"Archives","language.toggle":"Language","language.name":"English","language.short":"EN","pagination":"Pagination","hero.posts":"posts","hero.categories":"categories","hero.tags":"tags","post.navigation":"Post navigation","post.toc":"Contents","post.reading_progress":"Reading progress","post.reading_hint":"Drag the ruler · Click a chapter","post.updated":"Updated","post.words":"words","post.minutes":"min","post.prev":"Newer","post.next":"Older","post.license_prefix":"Licensed under","post.license_suffix":"","post.copy":"Copy","post.copied":"Copied","post.scroll_down":"Scroll down","post.tags":"Tags","archive.title":"Archives","archive.total_prefix":"","archive.total_suffix":"posts","category.title":"Categories","tag.title":"Tags","footer.powered":"Powered by Hexo","palette.toggle":"Palette","palette.auto":"auto","palette.blue":"Lake","palette.green":"Jade","palette.gold":"Amber","palette.red":"Crimson","background.toggle":"Backdrop","background.sky":"Sky","background.ocean":"Ocean","mode.toggle":"Day / night","mode.auto":"Auto","mode.day":"Day","mode.night":"Night","error404.title":"Page not found","error404.description":"The page you are looking for may have been moved or removed.","error404.home":"Back to home","skip":"Skip to content"}}}
+    };
+  </script>
+<meta name="generator" content="Hexo 8.1.2"><style id="theme-svg-layout">
+.theme-svg-figure{margin:1.7rem 0;max-width:100%;line-height:0}
+.theme-svg-figure .theme-svg-link,.theme-svg-figure .theme-svg-panel{display:block;background-image:none!important;text-decoration:none!important;border:0;border-radius:10px;overflow:hidden}
+.theme-svg-figure .theme-diagram{display:block;width:100%;height:auto;max-width:100%}
+.theme-svg-figure .theme-diagram,.theme-svg-figure .theme-diagram *{transition:fill .3s ease,stroke .3s ease}
+.theme-svg-figure .theme-svg-link:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+@media (prefers-reduced-motion:reduce){.theme-svg-figure .theme-diagram,.theme-svg-figure .theme-diagram *{transition:none}}
+@media print{.theme-svg-figure{break-inside:avoid}}
+</style><link rel="canonical" href="https://doubleye.me/blog/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/">
+</head>
+
+
+<body class="juice-tilt juice-wobble juice-foil text-titles" data-card-effect="pixel-glass">
+  <a class="skip-link" href="#main"><span data-ui-lang="zh-CN">跳到正文</span><span data-ui-lang="en">Skip to content</span></a>
+  <div class="backdrop" id="backdrop" aria-hidden="true"><canvas class="backdrop__canvas" id="backdrop-canvas"></canvas><canvas class="backdrop__snapshot" id="backdrop-snapshot"></canvas></div>
+  
+<header class="site-header" id="site-header">
+  <div class="site-header__inner">
+    <a class="site-brand px" href="/" aria-label="DoubleYe"><span class="w"><span class="ch" style="--i:0" aria-hidden="true">D</span><span class="ch" style="--i:1" aria-hidden="true">o</span><span class="ch" style="--i:2" aria-hidden="true">u</span><span class="ch" style="--i:3" aria-hidden="true">b</span><span class="ch" style="--i:4" aria-hidden="true">l</span><span class="ch" style="--i:5" aria-hidden="true">e</span><span class="ch" style="--i:6" aria-hidden="true">Y</span><span class="ch" style="--i:7" aria-hidden="true">e</span></span></a>
+    <nav class="site-nav" data-i18n-aria-label="nav.home" aria-label="首页">
+      
+        <a class="btn btn--nav px" href="/archives/"><span data-ui-lang="zh-CN">文章</span><span data-ui-lang="en">Posts</span></a>
+      
+        <a class="btn btn--nav px" href="/categories/"><span data-ui-lang="zh-CN">分类</span><span data-ui-lang="en">Categories</span></a>
+      
+        <a class="btn btn--nav px" href="/tags/"><span data-ui-lang="zh-CN">标签</span><span data-ui-lang="en">Tags</span></a>
+      
+        <a class="btn btn--nav px" href="/"><span data-ui-lang="zh-CN">首页</span><span data-ui-lang="en">Home</span></a>
+      
+      <div class="site-controls">
+      <button class="palette-toggle" id="palette-toggle" type="button" aria-label="切换配色: 自动 · 湖蓝" title="切换配色: 自动 · 湖蓝">
+        <span class="palette-toggle__disc" aria-hidden="true"></span>
+        <span class="palette-toggle__label px" id="palette-label"><span data-ui-lang="zh-CN">自动</span><span data-ui-lang="en">auto</span></span>
+      </button>
+      
+      <button class="scene-toggle" id="background-toggle" type="button" aria-label="切换背景" title="切换背景: 天空">
+        <span class="scene-toggle__icon" aria-hidden="true">
+          <svg class="scene-icon scene-icon--sky" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><rect x="2" y="0" width="1" height="5"/><rect x="0" y="2" width="5" height="1"/><rect x="1" y="1" width="1" height="1"/><rect x="3" y="1" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="3" y="3" width="1" height="1"/><rect x="6" y="5" width="4" height="1"/><rect x="5" y="6" width="6" height="1"/><rect x="4" y="7" width="8" height="1"/><rect x="3" y="8" width="9" height="2"/></svg>
+          <svg class="scene-icon scene-icon--ocean" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><rect x="1" y="2" width="3" height="1"/><rect x="6" y="2" width="3" height="1"/><rect x="0" y="3" width="1" height="1"/><rect x="4" y="3" width="2" height="1"/><rect x="9" y="3" width="2" height="1"/><rect x="1" y="6" width="3" height="1"/><rect x="6" y="6" width="3" height="1"/><rect x="0" y="7" width="1" height="1"/><rect x="4" y="7" width="2" height="1"/><rect x="9" y="7" width="2" height="1"/><rect x="1" y="10" width="3" height="1"/><rect x="6" y="10" width="3" height="1"/><rect x="0" y="11" width="1" height="1"/><rect x="4" y="11" width="2" height="1"/><rect x="9" y="11" width="2" height="1"/></svg>
+        </span>
+        <span class="scene-toggle__label px" id="background-label"><span data-ui-lang="zh-CN">天空</span><span data-ui-lang="en">Sky</span></span>
+      </button>
+      
+      <button class="scene-toggle mode-toggle" id="mode-toggle" type="button" aria-label="切换日夜" title="切换日夜: 日间">
+        <span class="scene-toggle__icon" aria-hidden="true">
+          <svg class="mode-icon mode-icon--auto" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><rect x="1" y="1" width="10" height="1"/><rect x="0" y="2" width="1" height="5"/><rect x="11" y="2" width="1" height="5"/><rect x="1" y="7" width="10" height="1"/><rect x="5" y="8" width="2" height="2"/><rect x="3" y="10" width="6" height="1"/></svg>
+          <svg class="mode-icon mode-icon--night" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><rect x="4" y="1" width="4" height="1"/><rect x="3" y="2" width="2" height="1"/><rect x="2" y="3" width="2" height="2"/><rect x="2" y="5" width="2" height="2"/><rect x="2" y="7" width="2" height="2"/><rect x="3" y="9" width="2" height="1"/><rect x="4" y="10" width="4" height="1"/><rect x="8" y="9" width="2" height="1"/><rect x="8" y="2" width="2" height="1"/></svg>
+          <svg class="mode-icon mode-icon--day" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><rect x="4" y="4" width="4" height="4"/><rect x="5" y="0" width="2" height="2"/><rect x="5" y="10" width="2" height="2"/><rect x="0" y="5" width="2" height="2"/><rect x="10" y="5" width="2" height="2"/><rect x="1" y="1" width="2" height="1"/><rect x="1" y="2" width="1" height="1"/><rect x="9" y="1" width="2" height="1"/><rect x="10" y="2" width="1" height="1"/><rect x="1" y="9" width="1" height="1"/><rect x="1" y="10" width="2" height="1"/><rect x="10" y="9" width="1" height="1"/><rect x="9" y="10" width="2" height="1"/></svg>
+        </span>
+        <span class="scene-toggle__label px" id="mode-label"><span data-ui-lang="zh-CN">日间</span><span data-ui-lang="en">Day</span></span>
+      </button>
+      
+      <button class="language-toggle px" id="language-toggle" type="button" title="切换语言" aria-label="切换语言"><span data-ui-lang="zh-CN">中</span><span data-ui-lang="en">EN</span></button>
+      
+      </div>
+    </nav>
+  </div>
+</header>
+
+  <main id="main" class="site-main">
+    
+<article class="post-layout has-toc" itemscope itemtype="https://schema.org/BlogPosting">
+  
+  <div class="reading-mobile" hidden role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria-label="post.reading_progress" aria-label="阅读进度"><span></span></div>
+  
+  <div class="post container">
+    <header class="post-header">
+      <h1 class="post-title px title-anim" itemprop="headline" aria-label="逆渲染与图像特征匹配"><span class="ch" style="--i:0" aria-hidden="true">逆</span><span class="ch" style="--i:1" aria-hidden="true">渲</span><span class="ch" style="--i:2" aria-hidden="true">染</span><span class="ch" style="--i:3" aria-hidden="true">与</span><span class="ch" style="--i:4" aria-hidden="true">图</span><span class="ch" style="--i:5" aria-hidden="true">像</span><span class="ch" style="--i:6" aria-hidden="true">特</span><span class="ch" style="--i:7" aria-hidden="true">征</span><span class="ch" style="--i:8" aria-hidden="true">匹</span><span class="ch" style="--i:9" aria-hidden="true">配</span></h1>
+      
+<div class="post-meta">
+  <time class="badge badge--date px" datetime="2026-11-26T12:00:00.000Z">2026-11-26</time>
+  
+    <a class="seal tone-blue px" href="/categories/%E6%B8%B2%E6%9F%93/"><span class="seal__dot" aria-hidden="true"></span>渲染</a>
+  
+  <span class="badge badge--blue px post-meta__words">11,153 <span data-ui-lang="zh-CN">字</span><span data-ui-lang="en">words</span></span>
+  <span class="badge badge--red px">31 <span data-ui-lang="zh-CN">分钟</span><span data-ui-lang="en">min</span></span>
+  
+</div>
+
+    </header>
+
+    
+    <details class="toc-mobile panel">
+      <summary class="px"><span data-ui-lang="zh-CN">目录</span><span data-ui-lang="en">Contents</span><span class="toc-mobile__percent" data-reading-percent aria-hidden="true"></span></summary>
+      
+
+<nav class="toc panel" data-i18n-aria-label="post.toc" aria-label="目录">
+  <div class="toc__title px"><span data-ui-lang="zh-CN">目录</span><span data-ui-lang="en">Contents</span></div>
+  <ol class="toc-list"><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E9%80%86%E6%B8%B2%E6%9F%93%E7%9A%84%E7%94%A8%E9%80%94"><span class="toc-list-text">逆渲染的用途</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E6%89%8B%E5%B7%A5%E5%88%B6%E4%BD%9C%E7%9A%84%E4%BB%A3%E4%BB%B7"><span class="toc-list-text">手工制作的代价</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E7%94%B1%E7%85%A7%E7%89%87%E5%8F%8D%E6%8E%A8%E5%9C%BA%E6%99%AF"><span class="toc-list-text">由照片反推场景</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E9%87%8D%E5%BB%BA%E6%B5%81%E7%A8%8B%E7%9A%84%E4%BE%9D%E8%B5%96%E5%85%B3%E7%B3%BB"><span class="toc-list-text">重建流程的依赖关系</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E6%AD%A3%E5%90%91%E6%B8%B2%E6%9F%93%E4%B8%8E%E9%80%86%E6%B8%B2%E6%9F%93"><span class="toc-list-text">正向渲染与逆渲染</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E6%B8%B2%E6%9F%93%E6%96%B9%E7%A8%8B"><span class="toc-list-text">渲染方程</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E9%80%86%E6%B8%B2%E6%9F%93%E7%9A%84%E5%AE%9A%E4%B9%89%E4%B8%8E%E7%9B%B8%E9%82%BB%E6%9C%AF%E8%AF%AD"><span class="toc-list-text">逆渲染的定义与相邻术语</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E9%80%86%E6%B8%B2%E6%9F%93%E7%9A%84%E7%97%85%E6%80%81%E6%80%A7"><span class="toc-list-text">逆渲染的病态性</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%8F%8D%E7%85%A7%E7%8E%87%E4%B8%8E%E5%85%89%E7%85%A7%E7%9A%84%E6%AD%A7%E4%B9%89"><span class="toc-list-text">反照率与光照的歧义</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%87%A0%E4%BD%95%E4%B8%8E%E5%85%89%E7%85%A7%E7%9A%84%E6%AD%A7%E4%B9%89"><span class="toc-list-text">几何与光照的歧义</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%87%A0%E4%BD%95%E4%B8%8E%E6%9D%90%E8%B4%A8%E7%9A%84%E6%AD%A7%E4%B9%89"><span class="toc-list-text">几何与材质的歧义</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E9%81%AE%E6%8C%A1%E4%B8%8E%E9%AB%98%E5%85%89"><span class="toc-list-text">遮挡与高光</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E7%BA%A6%E6%9D%9F%E7%9A%84%E4%B8%A4%E4%B8%AA%E6%9D%A5%E6%BA%90"><span class="toc-list-text">约束的两个来源</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E5%AF%B9%E5%BA%94%E5%85%B3%E7%B3%BB%E4%B8%8E%E7%89%B9%E5%BE%81%E7%AE%A1%E7%BA%BF"><span class="toc-list-text">对应关系与特征管线</span></a></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#Harris-%E8%A7%92%E7%82%B9%E6%A3%80%E6%B5%8B"><span class="toc-list-text">Harris 角点检测</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E7%AA%97%E5%8F%A3%E5%B9%B3%E7%A7%BB%E4%B8%8E%E7%BB%93%E6%9E%84%E5%BC%A0%E9%87%8F"><span class="toc-list-text">窗口平移与结构张量</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%93%8D%E5%BA%94%E5%87%BD%E6%95%B0%E4%B8%8E-k-%E7%9A%84%E5%8F%96%E5%80%BC"><span class="toc-list-text">响应函数与 k 的取值</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%B0%BA%E5%BA%A6%E9%97%AE%E9%A2%98"><span class="toc-list-text">尺度问题</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#SIFT-%E7%9A%84%E6%A3%80%E6%B5%8B%E4%B8%8E%E6%8F%8F%E8%BF%B0"><span class="toc-list-text">SIFT 的检测与描述</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%B0%BA%E5%BA%A6%E7%A9%BA%E9%97%B4%E4%B8%8E-DoG-%E6%9E%81%E5%80%BC"><span class="toc-list-text">尺度空间与 DoG 极值</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%80%99%E9%80%89%E7%82%B9%E7%9A%84%E7%AD%9B%E9%80%89"><span class="toc-list-text">候选点的筛选</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E4%B8%BB%E6%96%B9%E5%90%91"><span class="toc-list-text">主方向</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#128-%E7%BB%B4%E6%8F%8F%E8%BF%B0%E5%AD%90"><span class="toc-list-text">128 维描述子</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E5%8C%B9%E9%85%8D%E4%B8%8E%E5%87%A0%E4%BD%95%E9%AA%8C%E8%AF%81"><span class="toc-list-text">匹配与几何验证</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#ratio-test"><span class="toc-list-text">ratio test</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#RANSAC-%E4%B8%8E%E8%BF%AD%E4%BB%A3%E6%AC%A1%E6%95%B0"><span class="toc-list-text">RANSAC 与迭代次数</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E5%AD%A6%E4%B9%A0%E5%9E%8B%E7%89%B9%E5%BE%81"><span class="toc-list-text">学习型特征</span></a></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E5%B0%8F%E7%BB%93"><span class="toc-list-text">小结</span></a></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E5%8F%82%E8%80%83%E8%B5%84%E6%96%99"><span class="toc-list-text">参考资料</span></a></li></ol>
+</nav>
+
+
+    </details>
+    
+
+    <div class="post-body panel">
+      <div class="post-content" id="drift-post-content" itemprop="articleBody" lang="zh-CN">
+        <p>渲染是在给定几何、材质、光照和相机的条件下算出每个像素的颜色，也就是把场景变成图像。逆渲染走反方向，在给定一组照片的基础上把能拍出这些照片的场景反推出来。NeRF 和 3DGS 是这个方向上最出名的两个结果，它们能把手机绕物体拍一圈得到的照片变成一个可以从任意角度观看的三维场景。</p>
+<p>这篇先讲为什么值得把渲染反过来做以及这件事难在哪里，再拆开整条重建流程里最靠前的一环，也就是在不同照片里找出同一个点。</p>
+<span id="more"></span>
+
+<h2 id="逆渲染的用途"><a href="#逆渲染的用途" class="headerlink" title="逆渲染的用途"></a>逆渲染的用途</h2><p>很多图形应用要画的东西在现实中确实存在。游戏的关卡常以真实地点为蓝本，影视特效要把实拍的布景和道具接进数字镜头，地图产品想让用户在出发前看到目的地的立体样貌，自动驾驶公司需要把车辆行驶过的街区搬进计算机里反复回放。这些应用都得先有一份由几何、材质和光照组成的场景描述，渲染器才能据此出图。</p>
+<h3 id="手工制作的代价"><a href="#手工制作的代价" class="headerlink" title="手工制作的代价"></a>手工制作的代价</h3><p>传统的做法是由美术对照参考资料手工完成这份描述。《刺客信条：大革命》里的巴黎圣母院由育碧的高级关卡美术 Caroline Miousse 负责，她动工时没有去过现场，靠建筑图纸、历史顾问、书籍和大量照片把教堂像拼图一样拼出来，前后做了几年。<a target="_blank" rel="noopener" href="https://blog.siggraph.org/?p=5940">育碧对 Caroline Miousse 的访谈</a></p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/acu-notre-dame.jpg"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/acu-notre-dame.jpg" class="" title="《刺客信条：大革命》里的巴黎圣母院" alt="从街道仰望教堂正面，两侧是巴黎的民居"></a></p>
+<p>图源：Ubisoft，《刺客信条：大革命》游戏画面，转引自上述访谈。</p>
+<p>一座建筑占用了一位资深美术几年的时间，而且场景越写实这类人工成本涨得越快。</p>
+<h3 id="由照片反推场景"><a href="#由照片反推场景" class="headerlink" title="由照片反推场景"></a>由照片反推场景</h3><p>逆渲染提供的另一条路是用拍摄代替制作，也就是对着真实的物体或场地拍一组照片，再让算法求出一份能重现这些照片的场景描述，美术的工作从头制作变成了清理和修整。</p>
+<p>这条路在游戏行业已经走了很多年，用的是摄影测量（photogrammetry）这种经典的重建方法，它的输出是带贴图的网格。DICE 在《星球大战：前线》里全面采用了这套流程，并在 GDC 2016 上讲过从研发到量产的经过，下面四张图取自那次分享的幻灯片。<a target="_blank" rel="noopener" href="https://gdcvault.com/play/1022981/Photogrammetry-and-Star-Wars-Battlefront">DICE 的 GDC 2016 演讲</a> · <a target="_blank" rel="noopener" href="https://www.slideshare.net/slideshow/photogrammetry-and-star-wars-battlefront/60185500">幻灯片</a></p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dice-capture-steps.jpg"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dice-capture-steps.jpg" class="" title="摄影测量的四个阶段" alt="左上是美术弯腰拍摄一块石头，右上是解算出的一圈相机位置和点云，左下是重建出的网格，右下是贴上纹理后的模型"></a></p>
+<p>图源：Andrew Hamilton、Kenneth Brown，<em>Photogrammetry and Star Wars Battlefront</em>，GDC 2016，第 4、5、7、8 页。四张图依次是环绕拍摄、由照片解出的相机位置和点云、重建出的网格、贴上纹理后的模型。右上那一圈蓝色的相机位置要靠在照片之间匹配特征点才能算出来。</p>
+<p>DICE 还给出了工时的对比。按他们内部的粗略统计，前作《战地 4》用传统流程做一个资产大约要 14 天，《星球大战：前线》改用摄影测量后降到 7 天左右，省下的时间主要来自高模，这一步从 5 天缩到了 1 天。同一份幻灯片的下一页显示加上自动化之后还能再降到 4 天左右。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dice-days-per-asset.jpg"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dice-days-per-asset.jpg" class="" title="每个资产的制作天数" alt="两条横向堆叠柱，上面一条是战地 4，总长约 14 天，下面一条是星球大战前线，总长约 7 天，各自按高模、重拓扑、展 UV、贴图、配置分段"></a></p>
+<p>图源：同上，第 62 页。幻灯片自己标注了这是一次非正式的统计（Straw Poll）。</p>
+<p>代价转移到了数据管理上，同一份幻灯片提到整个项目要人工整理 10 万多张照片、审查 2000 多个资产。</p>
+<p>画面上的变化见下面这组对照，左边是传统流程做的《战地 3》场景，右边是摄影测量流程做的《星球大战：前线》场景。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dice-location-vs-game.jpg"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dice-location-vs-game.jpg" class="" title="两代流程的画面对照" alt="左边是战地 3 的湖边针叶林，右边是星球大战前线的红杉林，后者的树皮、蕨类和地表细节明显更丰富"></a></p>
+<p>图源：同上，第 23、24 页。</p>
+<p>NeRF 和 3DGS 是这条路上近几年的进展，它们不再输出网格，改用可以直接渲染的体表示或高斯点。Google 地图的沉浸式视图用 NeRF 把普通照片变成三维表示，连场所的光照和材质质感也一并还原。<a target="_blank" rel="noopener" href="https://blog.google/products/maps/sustainable-immersive-maps-announcements/">Google 地图沉浸式视图的介绍</a> Waymo 参与的 Block-NeRF 用 280 万张图像重建了旧金山的一整片街区，论文把自动驾驶的重放仿真列为这类大场景重建的用途之一。<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2202.05263">Block-NeRF 论文</a></p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/blocknerf-overview.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/blocknerf-overview.png" class="" title="Block-NeRF 重建的旧金山街区" alt="左边是标出重建范围的街区地图，比例尺为 1 公里，右边是八张从重建结果渲染出的街景"></a></p>
+<p>图源：Tancik 等，<em>Block-NeRF: Scalable Large Scene Neural View Synthesis</em>，CVPR 2022，Figure 1。左边是重建范围，右边的街景都是从重建结果渲染出来的画面。</p>
+<h3 id="重建流程的依赖关系"><a href="#重建流程的依赖关系" class="headerlink" title="重建流程的依赖关系"></a>重建流程的依赖关系</h3><p>从照片重建场景这件事 NeRF 和 3DGS 并没有全部解决，它们都要求事先知道每张照片是从哪个位置、朝哪个方向拍的，也就是相机位姿。3DGS 还需要一批初始的三维点来放置高斯。这两样输入来自一套不含神经网络的经典流程：</p>
+<figure class="theme-svg-figure theme-svg-figure--asset"><a class="theme-svg-link" href="&#x2F;2026&#x2F;11&#x2F;26&#x2F;neural-rendering&#x2F;InverseRenderingAndFeatureMatching&#x2F;recon-pipeline.svg" target="_blank" rel="noopener" aria-label="橙色的一环是这篇要拆开讲的部分，SfM 是 Structure from Motion 的缩写，由匹配好的点对算出相机位姿和三维点"><svg style="--diagram-background:var(--color-background, #222426);--diagram-text:var(--color-text, #e6e4e0);--diagram-accent:var(--color-accent-1, #f3b958);--diagram-teal:var(--color-diagram-teal, #4bc292);--diagram-blue:var(--color-diagram-blue, #009dff);--diagram-purple:var(--color-diagram-purple, #8867a5);--diagram-orange:var(--color-diagram-orange, #f3b958)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 300" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="diagram-4a0a3faffc-0-recon-pipeline-title diagram-4a0a3faffc-0-recon-pipeline-desc">
+<title id="diagram-4a0a3faffc-0-recon-pipeline-title">从照片到 NeRF 和 3DGS 的依赖关系</title>
+<desc id="diagram-4a0a3faffc-0-recon-pipeline-desc">多视角照片先经过特征检测与匹配，再由 SfM 算出相机位姿和稀疏点云。NeRF 以相机位姿为输入；3DGS 同时使用相机位姿和稀疏点云。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<defs><marker id="diagram-4a0a3faffc-0-recon-pipeline-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<rect x="0" y="0" width="1080" height="300" fill="var(--d-bg)"/>
+<rect x="30" y="122" width="140" height="56" rx="8" fill="color-mix(in srgb, var(--d-blue) 22%, var(--d-bg))" stroke="var(--d-blue)" stroke-width="1.5"/>
+<text x="100.0" y="157.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">多视角照片</text>
+<rect x="215" y="122" width="170" height="56" rx="8" fill="color-mix(in srgb, var(--d-orange) 22%, var(--d-bg))" stroke="var(--d-orange)" stroke-width="1.5"/>
+<text x="300.0" y="157.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">特征检测与匹配</text>
+<rect x="430" y="122" width="110" height="56" rx="8" fill="color-mix(in srgb, var(--d-blue) 22%, var(--d-bg))" stroke="var(--d-blue)" stroke-width="1.5"/>
+<text x="485.0" y="157.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">SfM</text>
+<rect x="600" y="52" width="150" height="56" rx="8" fill="color-mix(in srgb, var(--d-teal) 22%, var(--d-bg))" stroke="var(--d-teal)" stroke-width="1.5"/>
+<text x="675.0" y="87.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">相机位姿</text>
+<rect x="600" y="192" width="150" height="56" rx="8" fill="color-mix(in srgb, var(--d-teal) 22%, var(--d-bg))" stroke="var(--d-teal)" stroke-width="1.5"/>
+<text x="675.0" y="227.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">稀疏点云</text>
+<rect x="840" y="52" width="200" height="56" rx="8" fill="color-mix(in srgb, var(--d-purple) 22%, var(--d-bg))" stroke="var(--d-purple)" stroke-width="1.5"/>
+<text x="940.0" y="87.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">NeRF</text>
+<rect x="840" y="192" width="200" height="56" rx="8" fill="color-mix(in srgb, var(--d-purple) 22%, var(--d-bg))" stroke="var(--d-purple)" stroke-width="1.5"/>
+<text x="940.0" y="227.0" font-size="19" text-anchor="middle" fill="var(--d-ink)">3DGS</text>
+<path d="M170 150 L211 150" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-4a0a3faffc-0-recon-pipeline-arrow)"/>
+<path d="M385 150 L426 150" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-4a0a3faffc-0-recon-pipeline-arrow)"/>
+<path d="M540 138 L596 92" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-4a0a3faffc-0-recon-pipeline-arrow)"/>
+<path d="M540 162 L596 208" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-4a0a3faffc-0-recon-pipeline-arrow)"/>
+<path d="M750 80 L836 80" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-4a0a3faffc-0-recon-pipeline-arrow)"/>
+<path d="M750 220 L836 220" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-4a0a3faffc-0-recon-pipeline-arrow)"/>
+<path d="M750 96 L836 200" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-4a0a3faffc-0-recon-pipeline-arrow)"/>
+</svg></a></figure>
+
+<p>整条链的起点是特征检测与匹配，它负责在不同照片里找出同一个三维点的投影。后面每一步都建立在它的输出上，错误的匹配会算出错误的位姿，NeRF 和 3DGS 在错误位姿下拿到的监督信号互相矛盾，优化再久也只能得到一团模糊。所以重建结果不好的时候先查这一环通常比调网络和学习率有用。</p>
+<h2 id="正向渲染与逆渲染"><a href="#正向渲染与逆渲染" class="headerlink" title="正向渲染与逆渲染"></a>正向渲染与逆渲染</h2><h3 id="渲染方程"><a href="#渲染方程" class="headerlink" title="渲染方程"></a>渲染方程</h3><p>正向渲染的输入是由几何、材质、光照和相机组成的完整场景描述，输出是图像。所有正向渲染方法都在求解或近似同一个方程：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Lₒ(x, ωₒ) = Lₑ(x, ωₒ) + ∫_Ω f(x, ωᵢ, ωₒ) · Lᵢ(x, ωᵢ) · (n·ωᵢ) dωᵢ</span><br></pre></td></tr></table></figure>
+
+<p>x 点沿 ωₒ 方向离开的 radiance 等于自发光加上半球上所有入射光经 BRDF <code>f</code> 散射后的总和。几何、材质和光照在这个积分里乘在一起，像素记录到的只是它们共同作用的结果。<a target="_blank" rel="noopener" href="https://doi.org/10.1145/15922.15902">Kajiya 的渲染方程论文</a></p>
+<h3 id="逆渲染的定义与相邻术语"><a href="#逆渲染的定义与相邻术语" class="headerlink" title="逆渲染的定义与相邻术语"></a>逆渲染的定义与相邻术语</h3><p>逆渲染把箭头反过来，由已知的图像求出场景参数：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">图像 = ForwardRenderer(几何, 材质, 光照, 相机)</span><br><span class="line">(几何, 材质, 光照, 相机) ≈ InverseRenderer(图像₁, 图像₂, …)</span><br></pre></td></tr></table></figure>
+
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-forward-inverse.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-forward-inverse.png" class="" title="正向渲染与逆渲染" alt="左侧是相机、光源、材质、纹理和线框几何，右侧是渲染出的卧室图像，绿色箭头从场景指向图像，红色箭头从图像指回场景"></a></p>
+<p>图源：<em>Neural Rendering in Action</em> 图 1.1，Packt，2026。左边虚线框里的四样加上几何，就是逆渲染要从右边那张图里反推出来的全部未知量。</p>
+<p>这个领域的术语用得很乱，下面按这组口径来用：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>术语</th>
+<th>范围</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Neural graphics（神经图形学）</td>
+<td>总称。图形管线任何位置用了学习组件都算</td>
+</tr>
+<tr>
+<td>Neural rendering（神经渲染）</td>
+<td>从场景表示生成图像，表示或渲染器至少有一方是学出来的</td>
+</tr>
+<tr>
+<td>Neural shading（神经着色）</td>
+<td>只指替代 shader 里着色和材质求值的那部分</td>
+</tr>
+<tr>
+<td>Inverse rendering（逆渲染）</td>
+<td>从图像恢复几何、材质、光照、相机</td>
+</tr>
+<tr>
+<td>Differentiable rendering（可微渲染）</td>
+<td>梯度能从图像传回场景参数的渲染器，是逆渲染的手段</td>
+</tr>
+</tbody></table></div>
+<p>逆渲染的通用做法是把渲染过程写成可微的，把渲染结果和目标图像之间的差距定义为损失，再用梯度下降去调场景参数。</p>
+<h2 id="逆渲染的病态性"><a href="#逆渲染的病态性" class="headerlink" title="逆渲染的病态性"></a>逆渲染的病态性</h2><p>数学上用 Hadamard 的三个条件判断一个问题是否“良态”，它们分别是解存在、解唯一、解随输入连续变化。逆渲染三条都不满足：带噪声的照片未必对应任何物理上合法的场景，多个场景能渲染出同一张图，输入图像的微小变化可能让重建结果大幅跳变。其中影响最大的是解不唯一，它有三个具体来源。</p>
+<h3 id="反照率与光照的歧义"><a href="#反照率与光照的歧义" class="headerlink" title="反照率与光照的歧义"></a>反照率与光照的歧义</h3><p>对一个漫反射表面，出射 radiance 是反照率和入射 irradiance 的乘积：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Lₒ = (ρ / π) · E</span><br></pre></td></tr></table></figure>
+
+<p>ρ &#x3D; 0.8、E &#x3D; 1 和 ρ &#x3D; 0.4、E &#x3D; 2 得到的像素值完全相同。弱光下的白墙和强光下的灰墙在照片里分不出来。只看一个像素时这个歧义没有任何办法消除。</p>
+<figure class="theme-svg-figure theme-svg-figure--asset"><a class="theme-svg-link" href="&#x2F;2026&#x2F;11&#x2F;26&#x2F;neural-rendering&#x2F;InverseRenderingAndFeatureMatching&#x2F;albedo-ambiguity.svg" target="_blank" rel="noopener" aria-label="光源的大小表示强弱，两种组合落到相机上的像素亮度相同"><svg style="--diagram-background:var(--color-background, #222426);--diagram-text:var(--color-text, #e6e4e0);--diagram-accent:var(--color-accent-1, #f3b958);--diagram-teal:var(--color-diagram-teal, #4bc292);--diagram-blue:var(--color-diagram-blue, #009dff);--diagram-purple:var(--color-diagram-purple, #8867a5);--diagram-orange:var(--color-diagram-orange, #f3b958)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 270" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="diagram-8c659c11e6-1-albedo-ambiguity-title diagram-8c659c11e6-1-albedo-ambiguity-desc">
+<title id="diagram-8c659c11e6-1-albedo-ambiguity-title">反照率与光照的歧义</title>
+<desc id="diagram-8c659c11e6-1-albedo-ambiguity-desc">左边是弱光照在白墙上，右边是强光照在灰墙上，两种情况下相机记录到的像素亮度相同。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<defs><marker id="diagram-8c659c11e6-1-albedo-ambiguity-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<rect x="0" y="0" width="1080" height="270" rx="0" fill="var(--d-bg)" stroke="none" stroke-width="1.4"/>
+<path d="M99.0 140.0 L109.0 140.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M93.4 153.4 L100.5 160.5" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M80.0 159.0 L80.0 169.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M66.6 153.4 L59.5 160.5" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M61.0 140.0 L51.0 140.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M66.6 126.6 L59.5 119.5" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M80.0 121.0 L80.0 111.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M93.4 126.6 L100.5 119.5" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<circle cx="80" cy="140" r="13" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<path d="M132 140 L188 140" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-8c659c11e6-1-albedo-ambiguity-arrow)"/>
+<rect x="200" y="85" width="120" height="110" rx="4" fill="color-mix(in srgb, var(--d-ink) 6%, var(--d-bg))" stroke="var(--d-border)" stroke-width="1.4"/>
+<path d="M330 140 L382 140" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-8c659c11e6-1-albedo-ambiguity-arrow)"/>
+<rect x="392" y="110" width="60" height="60" rx="0" fill="color-mix(in srgb, var(--d-ink) 24%, var(--d-bg))" stroke="var(--d-ink)" stroke-width="1.6"/>
+<text x="80" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">弱光</text>
+<text x="260" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">白墙</text>
+<text x="422" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">像素</text>
+<path d="M653.0 140.0 L663.0 140.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M643.3 163.3 L650.4 170.4" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M620.0 173.0 L620.0 183.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M596.7 163.3 L589.6 170.4" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M587.0 140.0 L577.0 140.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M596.7 116.7 L589.6 109.6" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M620.0 107.0 L620.0 97.0" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<path d="M643.3 116.7 L650.4 109.6" fill="none" stroke="var(--d-orange)" stroke-width="2.2"/>
+<circle cx="620" cy="140" r="27" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<path d="M672 140 L728 140" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-8c659c11e6-1-albedo-ambiguity-arrow)"/>
+<rect x="740" y="85" width="120" height="110" rx="4" fill="color-mix(in srgb, var(--d-ink) 42%, var(--d-bg))" stroke="var(--d-border)" stroke-width="1.4"/>
+<path d="M870 140 L922 140" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-8c659c11e6-1-albedo-ambiguity-arrow)"/>
+<rect x="932" y="110" width="60" height="60" rx="0" fill="color-mix(in srgb, var(--d-ink) 24%, var(--d-bg))" stroke="var(--d-ink)" stroke-width="1.6"/>
+<text x="620" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">强光</text>
+<text x="800" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">灰墙</text>
+<text x="962" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">像素</text>
+<path d="M540 60 L540 250" fill="none" stroke="var(--d-border)" stroke-width="1.4" stroke-dasharray="6 6"/>
+</svg></a></figure>
+
+<h3 id="几何与光照的歧义"><a href="#几何与光照的歧义" class="headerlink" title="几何与光照的歧义"></a>几何与光照的歧义</h3><p>几何也能和光照互相冒充，而且不止差一个标量。对正交投影下的漫反射表面，把深度做这样一个变换：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">z′ = λ·z + μ·x + ν·y</span><br></pre></td></tr></table></figure>
+
+<p>只要同时相应地调整反照率和光源方向，新表面在任意光照下拍出的图像就和原表面完全一致，连投射阴影的位置都不变，这叫广义浅浮雕歧义（generalized bas-relief ambiguity）。λ 小于 1 相当于把物体沿视线方向压扁，浅浮雕看起来有立体感也是这个原因。<a target="_blank" rel="noopener" href="https://doi.org/10.1023/A:1008154927611">Belhumeur 等人的浅浮雕歧义论文</a></p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/belhumeur-gbr-heads.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/belhumeur-gbr-heads.png" class="" title="同一个人头在四种浅浮雕变换下的正面与侧面" alt="四行人头，左边两列是正面和稍微侧一点的视角，第三列是光源方向差异和网格变形差异的对比"></a></p>
+<p>图源：Belhumeur、Kriegman、Yuille，<em>The Bas-Relief Ambiguity</em>，IJCV 1999，Fig. 2。同一个激光扫描的人头从上到下依次是原始形状、压扁（λ &#x3D; 0.5）、拉长（λ &#x3D; 1.5）、压扁并叠加一个斜面（λ &#x3D; 0.7，μ &#x3D; 0.5，ν &#x3D; 0）。在相同视角下对比不同的光源方向和不同的网格形变得到的渲染效果，可以发现几乎看不出任何差别。</p>
+<p>这个歧义说明单视角下的渲染效果可能由多种不同的几何形状在不同光照下渲染出来，所以想确定几何信息就必须有多个相机视角下的图像。</p>
+<h3 id="几何与材质的歧义"><a href="#几何与材质的歧义" class="headerlink" title="几何与材质的歧义"></a>几何与材质的歧义</h3><p>物体上的一条暗带可能是布料的褶皱，也可能是一道深色条纹。固定光照下漫反射表面的明暗不随视角变化，褶皱的阴影和画上去的条纹都“跟着表面走”，所以只比较不同视角下的明暗分不出这两种情况。<a target="_blank" rel="noopener" href="https://persci.mit.edu/pub_abstracts/shading96_abs.html">Adelson 与 Pentland 的 <em>The Perception of Shading and Reflectance</em></a></p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/adelson-edges.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/adelson-edges.png" class="" title="两条亮度变化相同的边" alt="一组堆叠的方块上标出两条边，下方是拆出的反照率图和明暗图"></a></p>
+<p>图源：Adelson、Pentland，<em>The Perception of Shading and Reflectance</em>，收录于 <em>Perception as Bayesian Inference</em>，Cambridge University Press 1996，Fig. 11.1。边 1 和边 2 在亮度图（a）里的亮度变化完全一样。边 1 两侧涂的灰度相同而表面朝向不同，在反照率图（b）中完全一样。边 2 两侧的表面朝向相同而涂的灰度不同，在明暗图（c）中完全一样。</p>
+<p>能把它们分开的是多视角带来的视差。有了视差就能三角化出表面形状，形状确定后法线随之确定，明暗里能被法线解释的部分归给几何，解释不了的部分归给材质。</p>
+<h3 id="遮挡与高光"><a href="#遮挡与高光" class="headerlink" title="遮挡与高光"></a>遮挡与高光</h3><p>除了上面三种歧义，遮挡和高光这两个现实因素让问题更难。遮挡使任何单张照片都缺信息，比如杯子的背面永远拍不到。高光表面的外观随视角变化，而特征匹配恰恰假设同一个点在不同照片里长得差不多。</p>
+<h3 id="约束的两个来源"><a href="#约束的两个来源" class="headerlink" title="约束的两个来源"></a>约束的两个来源</h3><p>面对这些歧义，逆渲染的所有方法都在给问题加约束，而约束只有<strong>多视角观测</strong>和<strong>先验</strong>（指的是在看到这批照片之前就已经知道的、关于”场景通常长什么样”的知识）这两个来源。经典方法使用表面光滑、场景是刚体这类几何先验。神经方法的先验是从数据里学来的，比如见过足够多房间的网络知道没有纹理的白墙通常是平的。</p>
+<h2 id="对应关系与特征管线"><a href="#对应关系与特征管线" class="headerlink" title="对应关系与特征管线"></a>对应关系与特征管线</h2><p>多视角约束能用起来的前提是知道照片 A 里的这个像素和照片 B 里的那个像素是同一个三维点。这叫对应关系（correspondence）问题，也就是依赖关系图里橙色的那一环。SfM 里的位姿估计、三角化和 bundle adjustment 都以匹配好的像素对为输入，对应关系错了后面每一步都会跟着错。</p>
+<p>经典做法分四步：</p>
+<ol>
+<li><strong>检测</strong>：在每张图里找出位置能精确定下来的点</li>
+<li><strong>描述</strong>：给每个点算一个向量，概括它周围长什么样</li>
+<li><strong>匹配</strong>：在两张图之间找描述向量最接近的点对</li>
+<li><strong>验证</strong>：用几何约束剔除错配</li>
+</ol>
+<p>平时跑重建时这四步都藏在 COLMAP 这类工具里，不需要自己写。每一步的失效条件就是重建的失效条件，所以下面按这四步的顺序讲它们各自靠什么工作、在什么条件下失效。</p>
+<h2 id="Harris-角点检测"><a href="#Harris-角点检测" class="headerlink" title="Harris 角点检测"></a>Harris 角点检测</h2><h3 id="窗口平移与结构张量"><a href="#窗口平移与结构张量" class="headerlink" title="窗口平移与结构张量"></a>窗口平移与结构张量</h3><p>要判断一个点的位置能不能精确定下来，可以拿一个小窗口盖在图像上，往各个方向挪一点，看窗口里的内容变了多少。</p>
+<figure class="theme-svg-figure theme-svg-figure--asset"><a class="theme-svg-link" href="&#x2F;2026&#x2F;11&#x2F;26&#x2F;neural-rendering&#x2F;InverseRenderingAndFeatureMatching&#x2F;harris-window.svg" target="_blank" rel="noopener" aria-label="窗口盖在平坦区、边缘和角点上时，向四个方向移动后内容的变化情况不同"><svg style="--diagram-background:var(--color-background, #222426);--diagram-text:var(--color-text, #e6e4e0);--diagram-accent:var(--color-accent-1, #f3b958);--diagram-teal:var(--color-diagram-teal, #4bc292);--diagram-blue:var(--color-diagram-blue, #009dff);--diagram-purple:var(--color-diagram-purple, #8867a5);--diagram-orange:var(--color-diagram-orange, #f3b958)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 330" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="diagram-ba33f368c8-2-harris-window-title diagram-ba33f368c8-2-harris-window-desc">
+<title id="diagram-ba33f368c8-2-harris-window-title">窗口在平坦区、边缘和角点上的移动</title>
+<desc id="diagram-ba33f368c8-2-harris-window-desc">三个图像块。平坦区里窗口向任何方向移动内容都不变；边缘上只有垂直于边缘的方向会变；角点上任何方向都会变。下方标出结构张量两个特征值的大小关系。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<defs><marker id="diagram-ba33f368c8-2-harris-window-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<rect x="0" y="0" width="1080" height="330" rx="0" fill="var(--d-bg)" stroke="none" stroke-width="1.3"/>
+<rect x="70" y="40" width="270" height="200" rx="8" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.3"/>
+<rect x="171.0" y="106.0" width="68" height="68" rx="3" fill="none" stroke="var(--d-orange)" stroke-width="2.4"/>
+<path d="M247.0 140.0 L289.0 140.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<path d="M163.0 140.0 L121.0 140.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<path d="M205.0 182.0 L205.0 224.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<path d="M205.0 98.0 L205.0 56.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<text x="205.0" y="276" font-size="22" text-anchor="middle" fill="var(--d-ink)">平坦</text>
+<text x="205.0" y="306" font-size="18" text-anchor="middle" fill="var(--d-muted)">λ₁ ≈ λ₂ ≈ 0</text>
+<rect x="405" y="40" width="270" height="200" rx="8" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.3"/>
+<rect x="540.0" y="41" width="134.0" height="198" rx="0" fill="color-mix(in srgb, var(--d-blue) 45%, var(--d-bg))" stroke="none" stroke-width="1.3"/>
+<rect x="506.0" y="106.0" width="68" height="68" rx="3" fill="none" stroke="var(--d-orange)" stroke-width="2.4"/>
+<path d="M582.0 140.0 L624.0 140.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<path d="M498.0 140.0 L456.0 140.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<path d="M540.0 182.0 L540.0 224.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<path d="M540.0 98.0 L540.0 56.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<text x="540.0" y="276" font-size="22" text-anchor="middle" fill="var(--d-ink)">边缘</text>
+<text x="540.0" y="306" font-size="18" text-anchor="middle" fill="var(--d-muted)">λ₁ ≫ λ₂ ≈ 0</text>
+<rect x="740" y="40" width="270" height="200" rx="8" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.3"/>
+<rect x="875.0" y="140.0" width="134.0" height="99.0" rx="0" fill="color-mix(in srgb, var(--d-blue) 45%, var(--d-bg))" stroke="none" stroke-width="1.3"/>
+<rect x="841.0" y="106.0" width="68" height="68" rx="3" fill="none" stroke="var(--d-orange)" stroke-width="2.4"/>
+<path d="M917.0 140.0 L959.0 140.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<path d="M833.0 140.0 L791.0 140.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<path d="M875.0 182.0 L875.0 224.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<path d="M875.0 98.0 L875.0 56.0" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-ba33f368c8-2-harris-window-arrow)"/>
+<text x="875.0" y="276" font-size="22" text-anchor="middle" fill="var(--d-ink)">角点</text>
+<text x="875.0" y="306" font-size="18" text-anchor="middle" fill="var(--d-muted)">λ₁、λ₂ 都大</text>
+</svg></a></figure>
+
+<p>平坦区的窗口往哪个方向挪内容都不变。边缘上的窗口只有垂直于边移动时内容才变，所以边缘上的点沿着边挪动后窗口内容不变，无法确定它在边上的具体位置。角点上的窗口往任何方向挪内容都会变，因此角点的位置是唯一的。</p>
+<p>窗口里的内容变了多少，可以用平移前后对应像素的亮度差来衡量。把窗口平移 (u, v)，对窗口内每个像素求平移前后的亮度差，平方后加权求和：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">E(u, v) = Σ w(x, y) · [I(x+u, y+v) − I(x, y)]²</span><br></pre></td></tr></table></figure>
+
+<p><code>w(x, y)</code> 是窗口内每个像素的权重，Harris 和 Stephens 的论文取以窗口中心为峰值的高斯函数，离中心越远的像素权重越小。平移量 (u, v) 很小时，I(x+u, y+v) 可以用一阶泰勒展开近似为 I(x, y) + Iₓ·u + Iᵧ·v，其中 Iₓ 和 Iᵧ 是图像亮度在水平和垂直方向上的梯度。代入后方括号里的 I(x, y) 被消掉，只剩下梯度项：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">E(u, v) ≈ Σ w · (Iₓ·u + Iᵧ·v)²  =  [u v] · M · [u v]ᵀ</span><br><span class="line"></span><br><span class="line">M = Σ w · | Iₓ²    IₓIᵧ |</span><br><span class="line">          | IₓIᵧ   Iᵧ²  |</span><br></pre></td></tr></table></figure>
+
+<p>M 叫结构张量（structure tensor），它只由窗口内的梯度算出，与平移量 (u, v) 无关，所以 E 随平移增长得多快完全由 M 决定。M 是对称矩阵，有两个互相垂直的特征向量，窗口沿其中一个特征向量的方向平移距离 d 时 E 等于对应的特征值乘以 d²。特征值 λ₁、λ₂ 因此衡量的是窗口沿这两个方向平移时内容变化的快慢。两个都小说明往哪个方向挪内容都几乎不变，对应平坦区，一大一小说明只有一个方向上内容会变，对应边缘，两个都大对应角点。</p>
+<h3 id="响应函数与-k-的取值"><a href="#响应函数与-k-的取值" class="headerlink" title="响应函数与 k 的取值"></a>响应函数与 k 的取值</h3><p>判断角点需要知道两个特征值是否都大，Harris 和 Stephens 没有逐个像素去解特征值，他们用 M 的行列式 det(M) 和迹 tr(M) 构造了一个角点响应 R，其中行列式等于两个特征值的乘积，迹等于两个特征值的和：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">R = det(M) − k · tr(M)²  =  λ₁λ₂ − k · (λ₁ + λ₂)²</span><br></pre></td></tr></table></figure>
+
+<p>k 是一个经验常数，通常取 0.04 到 0.06，它的作用可以从两个特征值的比值看出来。设较大的特征值是较小的 a 倍，也就是 λ₁ &#x3D; a·λ₂ 且 a ≥ 1，代入上式得到：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">R = λ₂² · [a − k · (1 + a)²]</span><br></pre></td></tr></table></figure>
+
+<p>λ₂² 不会是负数，所以 R 的正负由方括号决定，R 为正的条件是 a &#x2F; (1 + a)² &gt; k。不等式左边在 a &#x3D; 1 时取最大值 0.25 并且随 a 增大而减小，因此每个 k 都对应一个比值上限，两个特征值的比值超过这个上限时 R 就变成负数。几个 k 对应的上限如下：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>k</th>
+<th>R 为正时 a 的上限</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0.04</td>
+<td>约 23</td>
+</tr>
+<tr>
+<td>0.06</td>
+<td>约 14.6</td>
+</tr>
+<tr>
+<td>0.25</td>
+<td>1，两个特征值相等时 R 也只等于 0</td>
+</tr>
+</tbody></table></div>
+<p>k 越大上限越低，报出来的角点也越少。R 为负的点两个特征值相差悬殊，会被判为边缘。</p>
+<figure class="theme-svg-figure theme-svg-figure--asset"><a class="theme-svg-link" href="&#x2F;2026&#x2F;11&#x2F;26&#x2F;neural-rendering&#x2F;InverseRenderingAndFeatureMatching&#x2F;harris-eigen-plane.svg" target="_blank" rel="noopener" aria-label="横轴和纵轴是两个特征值，两条虚线是 R &#x3D; 0 的边界，夹角由 k 决定，虚线之间是角点，贴近坐标轴的两块是边缘"><svg style="--diagram-background:var(--color-background, #222426);--diagram-text:var(--color-text, #e6e4e0);--diagram-accent:var(--color-accent-1, #f3b958);--diagram-teal:var(--color-diagram-teal, #4bc292);--diagram-blue:var(--color-diagram-blue, #009dff);--diagram-purple:var(--color-diagram-purple, #8867a5);--diagram-orange:var(--color-diagram-orange, #f3b958)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 470" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="diagram-853b9528c6-3-harris-eigen-plane-title diagram-853b9528c6-3-harris-eigen-plane-desc">
+<title id="diagram-853b9528c6-3-harris-eigen-plane-title">特征值平面上的 Harris 响应分区</title>
+<desc id="diagram-853b9528c6-3-harris-eigen-plane-desc">横轴和纵轴是结构张量的两个特征值。原点附近是平坦区；贴近两条坐标轴的区域是边缘，响应为负；两条虚线之间两个特征值都大，是角点，响应为正。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<defs><marker id="diagram-853b9528c6-3-harris-eigen-plane-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<rect x="0" y="0" width="1080" height="470" rx="0" fill="var(--d-bg)" stroke="none" stroke-width="1.3"/>
+<path d="M360 400 L700 400 L700 315.0 Z" fill="color-mix(in srgb, var(--d-blue) 30%, var(--d-bg))" stroke="none"/>
+<path d="M360 400 L360 60 L445.0 60 Z" fill="color-mix(in srgb, var(--d-blue) 30%, var(--d-bg))" stroke="none"/>
+<path d="M360 400 L700 315.0 L700 60 L445.0 60 Z" fill="color-mix(in srgb, var(--d-teal) 30%, var(--d-bg))" stroke="none"/>
+<rect x="360" y="340" width="60" height="60" rx="0" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.3"/>
+<path d="M360 400 L700 315.0" fill="none" stroke="var(--d-muted)" stroke-width="1.6" stroke-dasharray="6 5"/>
+<path d="M360 400 L445.0 60" fill="none" stroke="var(--d-muted)" stroke-width="1.6" stroke-dasharray="6 5"/>
+<path d="M360 400 L730 400" fill="none" stroke="var(--d-ink)" stroke-width="2" marker-end="url(#diagram-853b9528c6-3-harris-eigen-plane-arrow)"/>
+<path d="M360 400 L360 30" fill="none" stroke="var(--d-ink)" stroke-width="2" marker-end="url(#diagram-853b9528c6-3-harris-eigen-plane-arrow)"/>
+<text x="752" y="406" font-size="20" text-anchor="middle" fill="var(--d-ink)">λ₁</text>
+<text x="360" y="18" font-size="20" text-anchor="middle" fill="var(--d-ink)">λ₂</text>
+<text x="390" y="376" font-size="17" text-anchor="middle" fill="var(--d-muted)">平坦</text>
+<text x="604.8" y="372.8" font-size="20" text-anchor="middle" fill="var(--d-ink)">边缘</text>
+<text x="604.8" y="399.8" font-size="17" text-anchor="middle" fill="var(--d-muted)">R &lt; 0</text>
+<text x="397.4" y="155.2" font-size="20" text-anchor="middle" fill="var(--d-ink)">边缘</text>
+<text x="397.4" y="182.2" font-size="17" text-anchor="middle" fill="var(--d-muted)">R &lt; 0</text>
+<text x="584.4" y="189.2" font-size="22" text-anchor="middle" fill="var(--d-ink)">角点</text>
+<text x="584.4" y="216.2" font-size="17" text-anchor="middle" fill="var(--d-muted)">R &gt; 0</text>
+</svg></a></figure>
+
+<p>最后一步是非极大值抑制，因为一个角点会让附近一小片像素的 R 都很高，所以只保留局部最大的那个。<a target="_blank" rel="noopener" href="https://doi.org/10.5244/C.2.23">Harris 和 Stephens 的角点检测论文</a></p>
+<p>把上面几步串起来就是完整的流程：先求梯度 Iₓ 和 Iᵧ，再把 Iₓ²、Iᵧ²、IₓIᵧ 这三个乘积各自用高斯权重在窗口内加权求和得到 M 的三个分量，这一步相当于对三张乘积图做高斯模糊，然后计算 R，最后做阈值筛选和非极大值抑制。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-harris-pipeline.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-harris-pipeline.png" class="" title="Harris 角点检测的流程" alt="从输入图像开始，依次计算梯度、乘积并平滑、计算角点响应、阈值筛选，得到角点，下方用一个方块的例子画出各步的中间结果"></a></p>
+<p>图源：<em>Neural Rendering in Action</em> 图 1.3，Packt，2026。</p>
+<p>下面是一张真实图像上各步的中间结果：</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-harris-example.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-harris-example.png" class="" title="Harris 检测在一张鱼的灰度图上的中间结果" alt="六个子图：原图、水平梯度、垂直梯度、梯度强度、Harris 响应、检出的 44 个角点"></a></p>
+<p>图源：<em>Neural Rendering in Action</em> 图 1.4，Packt，2026。</p>
+<p>鱼的轮廓在梯度强度图里是最亮的一圈，到了响应图里却变成表示 R 为负的深蓝色。轮廓属于边缘，它的两个特征值一个大一个接近零，正好落在特征值平面图里贴着坐标轴的区域。响应为正的只有零星几个亮点，也就是最后被标出来的那些角点。</p>
+<h3 id="尺度问题"><a href="#尺度问题" class="headerlink" title="尺度问题"></a>尺度问题</h3><p>Harris 有一个绕不过去的缺陷是窗口大小固定。两张照片的拍摄距离不同时，Harris 在其中一张里找到的角点在另一张里可能根本检不出来。</p>
+<h2 id="SIFT-的检测与描述"><a href="#SIFT-的检测与描述" class="headerlink" title="SIFT 的检测与描述"></a>SIFT 的检测与描述</h2><p>Harris 给出的只是一批点的位置。要把两张照片里的同一个点对上，还得比较这两个点周围的内容，而直接比较像素行不通，因为两张照片的拍摄距离、相机朝向和曝光只要有一项不同，同一块实物在图像上的大小、角度或亮度就会跟着变。</p>
+<p>SIFT 的做法是先为每个点量出它自己的尺度和朝向，再按这两个量摆好一个采样窗口，在窗口里用梯度代替亮度来描述内容。窗口的大小和朝向都跟着图像内容走，所以两张照片拍得远近不同、转了角度时，窗口盖住的仍是同一块实物，算出来的描述向量也就接近。<a target="_blank" rel="noopener" href="https://www.cs.ubc.ca/~lowe/papers/ijcv04.pdf">Lowe 的 SIFT 论文</a></p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-recognition.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-recognition.png" class="" title="用 SIFT 特征在杂乱场景中识别物体" alt="左边是玩具火车和青蛙的训练图像，中间是它们被其他物体部分遮挡的场景，右边在场景上画出识别到的物体边界和用到的关键点"></a></p>
+<p>图源：Lowe，<em>Distinctive Image Features from Scale-Invariant Keypoints</em>，IJCV 2004，Figure 12。左边是玩具火车和青蛙的训练图像，中间是它们换了摆放角度并被其他物体遮住一部分的场景，右边的大平行四边形是识别出的物体边界，小方块是识别时用到的关键点。</p>
+<p>整个算法分四步，前三步都在为第四步准备这个跟着内容走的窗口：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>产出</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>DoG 极值检测</td>
+<td>每个关键点的位置和尺度 σ</td>
+<td>采样窗口的大小跟着 σ 走，抵消拍摄距离的差异</td>
+</tr>
+<tr>
+<td>候选点筛选</td>
+<td>去掉低对比度和落在边缘上的点</td>
+<td>留下的点在另一张照片里还能在同一位置被检出</td>
+</tr>
+<tr>
+<td>主方向分配</td>
+<td>每个关键点的朝向</td>
+<td>采样窗口转到这个朝向，抵消图像的旋转</td>
+</tr>
+<tr>
+<td>描述子计算</td>
+<td>128 维向量</td>
+<td>用梯度抵消亮度变化，按格统计抵消几个像素的错位</td>
+</tr>
+</tbody></table></div>
+<h3 id="尺度空间与-DoG-极值"><a href="#尺度空间与-DoG-极值" class="headerlink" title="尺度空间与 DoG 极值"></a>尺度空间与 DoG 极值</h3><p>描述一个点要先在它周围框出一块图像，这一块框多大是第一个要解决的问题。同一座教堂用长焦拍一张再用短焦拍一张，屋顶在前一张里占的像素大约是后一张的 2.5 倍。两张照片都框同样大小的一块时，前一张只框进了屋顶的一角，后一张框进了整个屋顶和周围的树，框里的内容不同，后面怎么描述都对不上。所以框的大小必须跟着内容走，前一张的框要比后一张大 2.5 倍。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-characteristic-scale-photos.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-characteristic-scale-photos.png" class="" title="两种焦距拍摄的同一座教堂" alt="左边是长焦拍的教堂，屋顶上画了一个大圆，右边是短焦拍的同一座教堂，屋顶上画了一个小圆"></a></p>
+<p>图源：Mikolajczyk、Schmid，<em>Scale &amp; Affine Invariant Interest Point Detectors</em>，IJCV 2004，Figure 1 的上半部分。左边是长焦拍的，右边是短焦拍的，两个圆圈住的是同一片屋顶，左边的圆大约是右边的 2.5 倍。</p>
+<p>这就要求先为每个点量出它周围的内容在图像上占多大，这个大小叫这个点的尺度。算法并不知道那里是一片屋顶，它靠的是把图像模糊到不同程度后逐一比较，因为细小的内容稍微一糊就消失，大块的内容要糊得很厉害才消失，一块内容在哪个模糊程度上最突出就说明它有多大。</p>
+<p>高斯核的标准差 σ 越大图像被模糊得越厉害，用一组逐渐增大的 σ 模糊同一张图像，得到的一摞越来越糊的图就是尺度空间。相邻两层相减得到高斯差分（DoG）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">L(x, y, σ) = G(x, y, σ) * I(x, y)</span><br><span class="line"></span><br><span class="line">D(x, y, σ) = L(x, y, kσ) − L(x, y, σ)</span><br></pre></td></tr></table></figure>
+
+<p>G 是标准差为 σ 的高斯核，<code>*</code> 表示卷积，L 是模糊后的图像。这里的 k 是相邻两层 σ 之间的倍数，与 Harris 响应函数里的 k 无关。</p>
+<p>DoG 的作用是近似尺度归一化的高斯拉普拉斯 σ²∇²G。高斯拉普拉斯 ∇²G 是高斯核在 x 和 y 两个方向上的二阶导数之和，用它卷积图像时大小与 σ 相当的斑点状结构响应最强，乘上 σ² 之后不同 σ 下的响应才能直接比较大小。高斯核满足 ∂G&#x2F;∂σ &#x3D; σ∇²G，把左边的导数用相邻两层的差分 [G(kσ) − G(σ)] &#x2F; (kσ − σ) 近似，整理后得到：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">G(kσ) − G(σ) ≈ (k − 1) · σ²∇²G</span><br></pre></td></tr></table></figure>
+
+<p>k 是固定的常数，所以 DoG 与尺度归一化的高斯拉普拉斯只差一个不影响极值位置的常数因子 (k − 1)，而计算它只需要把已经算好的两层模糊图像相减。</p>
+<p>斑点状结构只在 σ 与它自身大小相当时响应最强，尺度就是靠这个性质量出来的。把一个结构的 DoG 响应看成 σ 的函数，它会在某个 σ 上达到极值，这个 σ 就记作这个结构的尺度。同一个结构在照片里放大多少倍，极值所在的 σ 就跟着放大多少倍，后面按 σ 的固定倍数取采样窗口时窗口也放大同样的倍数，盖住的还是同一块实物。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-characteristic-scale.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-characteristic-scale.png" class="" title="同一个点在两种焦距下的特征尺度" alt="上排是两种焦距拍摄的同一座教堂，屋顶上的同一个点各画了一个圆，下排是该点的响应随尺度变化的曲线，极值分别在 10.1 和 3.89"></a></p>
+<p>图源：同上，Figure 1 的完整版。下排是屋顶上同一个点的归一化高斯拉普拉斯响应随尺度变化的曲线。两条曲线分别在尺度 10.1 和 3.89 处达到最大，两者之比与两张照片之间约 2.5 倍的缩放一致。圆的半径取尺度的 3 倍，两个圆框住的是同一片屋顶。</p>
+<p>尺度空间按组（octave）来组织。同一组内的图像分辨率相同，σ 逐层乘以 k，Lowe 把每组分成 s &#x3D; 3 个尺度间隔，于是 k &#x3D; 2^(1&#x2F;s) &#x3D; 2^(1&#x2F;3)，起始 σ 取 1.6。经过 s 层之后 σ 正好翻倍，这时把图像降采样到一半分辨率作为下一组的起点。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-dog-pyramid.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-dog-pyramid.png" class="" title="高斯金字塔与高斯差分" alt="左列是每组内逐层加大模糊的高斯图像，相邻两层相减得到右列的高斯差分图像，上方第二组的图像尺寸减半"></a></p>
+<p>图源：Lowe，<em>Distinctive Image Features from Scale-Invariant Keypoints</em>，IJCV 2004，Figure 1。左列是高斯图像，右列是相减得到的 DoG，上面那一摞小一号的是降采样后的下一组。</p>
+<p>关键点的候选是 DoG 在空间和尺度上的局部极值，极值在图像上的坐标就是候选点的位置，极值所在的 σ 就是它的尺度。一个像素要和同层的 8 个邻居以及上下两层各 9 个邻居共 26 个值比较，只有它们全部比它小或全部比它大时这个像素才入选。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-extrema.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-extrema.png" class="" title="26 邻域极值检测" alt="三层相邻尺度的高斯差分图像，中间层打叉的像素与同层 8 个、上下层各 9 个打圈的邻居比较"></a></p>
+<p>图源：同上，Figure 2。打叉的是待检测像素，打圈的是它要比较的 26 个邻居。</p>
+<p>每个要检测极值的尺度上下都得各有一层 DoG，所以一组取 s 个尺度间隔时需要 s + 2 张 DoG，而 s + 2 张 DoG 要由 s + 3 张高斯图像相邻两两相减得到。金字塔图里每组画了 5 张高斯图像和 4 张 DoG，对应的是 s &#x3D; 2，而按 Lowe 推荐的 s &#x3D; 3 每组是 6 张高斯图像和 5 张 DoG。</p>
+<h3 id="候选点的筛选"><a href="#候选点的筛选" class="headerlink" title="候选点的筛选"></a>候选点的筛选</h3><p>匹配要求同一个实物点在两张照片里都被检出，而极值点里有很多换一张照片就检不出来或者位置对不上的点，所以要先后按对比度和边缘响应把这两类不稳定的点筛掉。</p>
+<p>第一轮去掉低对比度的点，也就是 DoG 响应的绝对值太小、容易被噪声左右的点。采样只在整数像素和离散的几层尺度上进行，真正的极值一般落在采样点之间，所以要先把极值的准确位置和那里的响应值求出来。做法是把 DoG 在采样点附近用泰勒展开到二阶，其中 x &#x3D; (x, y, σ) 是相对采样点的偏移量，D 和它的各阶导数都取采样点上的值：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">D(x) ≈ D + (∂D/∂x)ᵀ·x + ½·xᵀ·(∂²D/∂x²)·x</span><br><span class="line"></span><br><span class="line">令导数为零：  x̂ = −(∂²D/∂x²)⁻¹ · (∂D/∂x)</span><br><span class="line"></span><br><span class="line">极值处的值：  D(x̂) = D + ½·(∂D/∂x)ᵀ·x̂</span><br></pre></td></tr></table></figure>
+
+<p>偏移量有位置和尺度共三个分量，所以位置和尺度是一起精修的。x̂ 的任一分量超过 0.5 说明真正的极值更靠近相邻的采样点，这时换到那个采样点重新展开。把 x̂ 代回展开式就得到极值处的响应 D(x̂)，像素值归一化到 0 到 1 时 |D(x̂)| 小于 0.03 的点被当作低对比度丢掉。</p>
+<p>第二轮去掉边缘上的点，因为 DoG 在边缘上的响应也很强，但沿着边的方向 DoG 的值几乎不变，稍有噪声极值就会沿着边移到别处。边缘上的 DoG 曲面像一道山脊，跨过边的方向弯得厉害而沿边的方向几乎是平的，这两个方向上的弯曲程度叫主曲率，它们与 DoG 在 x、y 方向上的 2×2 Hessian 矩阵 H 的两个特征值成正比。这里和 Harris 一样用迹和行列式绕开特征值的计算，设较大的特征值是较小的 r 倍，则：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">tr(H)² / det(H) = (r + 1)² / r</span><br></pre></td></tr></table></figure>
+
+<p>这个量只取决于 r，在 r &#x3D; 1 时最小并且随 r 增大而增大。Lowe 取 r &#x3D; 10，把 tr(H)² &#x2F; det(H) 超过 (10 + 1)² &#x2F; 10 &#x3D; 12.1 的点判为边缘丢掉。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-keypoint-selection.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-keypoint-selection.png" class="" title="关键点筛选的各个阶段" alt="四个子图：原图、DoG 极值给出的全部候选点、去掉低对比度点之后、再去掉边缘点之后，关键点用黄色箭头表示"></a></p>
+<p>图源：同上，Figure 5。(a) 是 233 × 189 像素的原图，(b) 是 DoG 极值给出的 832 个候选点，(c) 是去掉低对比度的点之后剩下的 729 个，(d) 是再去掉边缘上的点之后剩下的 536 个。箭头的起点是关键点的位置，长度表示尺度，方向是下一节要讲的主方向。</p>
+<h3 id="主方向"><a href="#主方向" class="headerlink" title="主方向"></a>主方向</h3><p>尺度解决了采样窗口取多大，剩下的问题是窗口朝哪个方向摆。Mikolajczyk 和 Schmid 的论文里有一对拍同一栋房子的照片：</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-rotated-pair.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-rotated-pair.png" class="" title="相差缩放和旋转的一对照片" alt="左边是近处拍的一栋房子，右边是远处拍的同一栋房子，画面是斜的，两张照片上用白色十字标出了匹配上的点"></a></p>
+<p>图源：Mikolajczyk、Schmid，<em>Scale &amp; Affine Invariant Interest Point Detectors</em>，IJCV 2004，Figure 12(c)。白色十字是两张照片之间最终匹配正确的 32 对点。</p>
+<p>这个方向是从梯度里算出来的。图像上每个像素都有一个梯度，可以把它看成一个箭头，箭头指向亮度增加最快的方向，长度表示亮度在这个方向上变化得有多快，Harris 一章里的 Iₓ 和 Iᵧ 就是这个箭头的水平分量和垂直分量。以亮屋顶和暗背景的交界为例，交界上每个像素的箭头都垂直于交界线并指向屋顶一侧，明暗差别越大箭头越长。</p>
+<p>SIFT 把关键点周围一圈像素的箭头按方向做统计，这一圈取多大同样按 σ 的固定倍数来定。0° 到 360° 被分成 36 个区间，每个区间 10°，每个像素把自己箭头的长度累加到箭头方向所在的那个区间上，累加的结果叫方向直方图。累加值最大的区间就是这个点的主方向，它代表这块内容里明暗变化最集中的朝向。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ipol-orientation-histogram.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ipol-orientation-histogram.png" class="" title="一个关键点的方向直方图" alt="左边是一张人群的照片，中间是其中一个关键点周围放大后的图像块，右边是 36 个区间的方向直方图，有一高一矮两个峰"></a></p>
+<p>图源：Rey-Otero、Delbracio，<a target="_blank" rel="noopener" href="https://www.ipol.im/pub/art/2014/82/"><em>Anatomy of the SIFT Method</em></a>，IPOL 2014，Figure 8。左边是原图，中间是其中一个关键点周围参与统计的那一圈像素放大后的样子，右边是它的方向直方图，横轴是 36 个区间的编号，纵轴按最大值归一化。蓝色竖线标出的是主方向，蓝色横线是最大值的 0.8 倍，左边较矮的峰没有达到这条线，所以这个关键点只有一个方向。</p>
+<p>画面转过一个角度时这一圈里的每个箭头都跟着转过同样的角度，累加值最大的区间随之移动，主方向因此跟着画面转了同样的角度。窗口按主方向摆好之后，两张照片里窗口与内容之间的相对角度相同，框里的内容就能逐格对应上。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ipol-patches.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ipol-patches.png" class="" title="检测、定方向、描述三步各自用到的范围" alt="左边是一个半径为 σ 的蓝色圆，中间是套在它外面的绿色正方形和一个蓝色箭头，右边是一个更大的、转到箭头方向上的红色正方形"></a></p>
+<p>图源：同上，Figure 7。蓝色圆的半径是关键点的尺度 σ。中间的绿色方框是统计方向直方图用的范围，默认边长是 9σ，蓝色箭头是算出来的主方向。右边的红色方框是下一节计算描述子用的采样窗口，默认边长是 12σ，它已经转到了主方向上。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/mops-oriented-patches.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/mops-oriented-patches.png" class="" title="真实照片上按方向摆放的采样窗口" alt="六格图，左上是一张雪山照片，其余五格在同一张照片上画出了由小到大五组方框，方框的朝向各不相同"></a></p>
+<p>图源：Brown、Szeliski、Winder，<a target="_blank" rel="noopener" href="https://doi.org/10.1109/CVPR.2005.235"><em>Multi-Image Matching using Multi-Scale Oriented Patches</em></a>，CVPR 2005，Figure 1。左上是原图，其余五格是在五个分辨率层级上提取的特征点，每个方框是一个特征点的采样窗口，方框的朝向就是这个点的方向。这篇论文的方向直接取模糊后的局部梯度方向而没有用直方图，窗口按方向摆放的做法与 SIFT 相同。</p>
+<p>累加值达到最大值 80% 的其他区间会各自再生成一个位置相同、方向不同的关键点。两个区间的累加值接近时噪声很容易让它们的名次对调，两张照片各自选出的最大区间可能不是同一个，把它们都保留下来才能保证两边至少有一组方向是一致的。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-sift-orientation.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/book-sift-orientation.png" class="" title="SIFT 的主方向与描述子直方图" alt="上半部分是关键点邻域的梯度方向和环形方向直方图，45 度方向的柱最高，下半部分是 16 乘 16 区域分成 16 格，每格统计一个 8 柱直方图"></a></p>
+<p>图源：<em>Neural Rendering in Action</em> 图 1.5，Packt，2026。上半部分为了画得开，主方向直方图只画了 8 个方向，实际是 36 柱。下半部分的 8 柱直方图说的是描述子。</p>
+<h3 id="128-维描述子"><a href="#128-维描述子" class="headerlink" title="128 维描述子"></a>128 维描述子</h3><p>每张照片各自检测出一批关键点后，接下来需要做的就是把多张照片中的关键点拿来互相比对，用每个关键点确定的采样窗口里的图像内容来判断它们是不是同一个物体上的同一个部分。</p>
+<p>SIFT 把每个窗口里的内容换算成 128 个数，相当于把它变成 128 维空间里的一个点，这 128 个数叫描述子。两个描述子有多相似就用它们之间的欧氏距离衡量，同一处实物在两张照片里算出的两个点就应该离得很近。</p>
+<p>最直接的做法是把窗口里每个采样点的亮度依次排开作为描述子。Lowe 在论文里指出这种做法对采样位置的错位高度敏感，视角稍有变化使窗口里的内容错开一点，两组数里对应位置上的亮度就不再是同一处的亮度。它对光照同样敏感，画面整体变亮时每个数都跟着变大。</p>
+<p>SIFT 针对这两个问题各改了一处。第一处是记录梯度而不记录亮度，因为画面整体变亮或变暗相当于给每个像素加上同一个常数，求梯度时这个常数被消掉。第二处是把窗口分成若干格，每格只统计各个方向上梯度的总量而不记录梯度在格内的位置，所以内容错开几个采样点时统计结果不变。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-descriptor.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/lowe-descriptor.png" class="" title="由梯度得到关键点描述子" alt="左边是采样窗口内各采样点的梯度箭头和一个表示高斯权重的圆，右边是每个子区域汇总出的 8 方向直方图"></a></p>
+<p>图源：Lowe，<em>Distinctive Image Features from Scale-Invariant Keypoints</em>，IJCV 2004，Figure 7。左边是采样窗口里每个采样点的梯度，蓝色的圆是以关键点为中心的高斯权重，右边是每 4 × 4 个采样点合成的一个 8 方向直方图。图里画的是 8 × 8 个采样合成 2 × 2 个直方图，实际用的是 16 × 16 个采样合成 4 × 4 个直方图。</p>
+<p>具体的划分是把 16 × 16 个采样点的窗口旋转到主方向之后分成 4 × 4 个格子，每格把梯度按方向累加，做法与上一小节的方向直方图相同，只是区间从 36 个减到 8 个。16 个格子各得到 8 个数，依次排开共 16 × 8 &#x3D; 128 个数，也就是前面说的 128 维。</p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-sift-descriptor.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/ms-sift-descriptor.png" class="" title="真实图像块上的 SIFT 描述子" alt="四个子图：一个灰度图像块，它的梯度图叠上 4 乘 4 的格子，由 x、y 和方向三个轴组成的坐标系，以及按 0、π&#x2F;4、π&#x2F;2、3π&#x2F;4 四个方向分开的梯度图"></a></p>
+<p>图源：Mikolajczyk、Schmid，<a target="_blank" rel="noopener" href="https://www.robots.ox.ac.uk/~vgg/research/affine/det_eval_files/mikolajczyk_pami2004.pdf"><em>A Performance Evaluation of Local Descriptors</em></a>，PAMI 2005，Fig. 1 的 (a) 至 (d)。(a) 是检测到的图像块，(b) 是它的梯度图和 4 × 4 的格子，(c) 是直方图的三个维度，x 和 y 是格子的位置，φ 是梯度方向，(d) 是八个方向里的四个，每幅小图只留下了朝向对应方向的梯度。</p>
+<figure class="theme-svg-figure theme-svg-figure--asset"><a class="theme-svg-link" href="&#x2F;2026&#x2F;11&#x2F;26&#x2F;neural-rendering&#x2F;InverseRenderingAndFeatureMatching&#x2F;sift-descriptor.svg" target="_blank" rel="noopener" aria-label="橙色箭头是关键点的主方向，采样窗口先旋转到与它对齐"><svg style="--diagram-background:var(--color-background, #222426);--diagram-text:var(--color-text, #e6e4e0);--diagram-accent:var(--color-accent-1, #f3b958);--diagram-teal:var(--color-diagram-teal, #4bc292);--diagram-blue:var(--color-diagram-blue, #009dff);--diagram-purple:var(--color-diagram-purple, #8867a5);--diagram-orange:var(--color-diagram-orange, #f3b958)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 360" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="diagram-a41ad1e385-4-sift-descriptor-title diagram-a41ad1e385-4-sift-descriptor-desc">
+<title id="diagram-a41ad1e385-4-sift-descriptor-title">SIFT 描述子的构成</title>
+<desc id="diagram-a41ad1e385-4-sift-descriptor-desc">关键点周围按主方向旋转后的 16 乘 16 采样窗口，分成 4 乘 4 个格子，每格统计一个 8 方向的梯度直方图，拼成 128 维向量。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<defs><marker id="diagram-a41ad1e385-4-sift-descriptor-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<rect x="0" y="0" width="1080" height="360" rx="0" fill="var(--d-bg)" stroke="none" stroke-width="1.3"/>
+<rect x="70" y="50" width="256" height="256" rx="0" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.3"/>
+<path d="M86 50 L86 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 66 L326 66" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M102 50 L102 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 82 L326 82" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M118 50 L118 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 98 L326 98" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M134 50 L134 306" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<path d="M70 114 L326 114" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<path d="M150 50 L150 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 130 L326 130" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M166 50 L166 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 146 L326 146" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M182 50 L182 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 162 L326 162" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M198 50 L198 306" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<path d="M70 178 L326 178" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<path d="M214 50 L214 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 194 L326 194" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M230 50 L230 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 210 L326 210" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M246 50 L246 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 226 L326 226" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M262 50 L262 306" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<path d="M70 242 L326 242" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<path d="M278 50 L278 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 258 L326 258" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M294 50 L294 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 274 L326 274" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M310 50 L310 306" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<path d="M70 290 L326 290" fill="none" stroke="var(--d-border)" stroke-width="1"/>
+<circle cx="198" cy="178" r="6" fill="var(--d-orange)"/>
+<path d="M198 178 L256 144" fill="none" stroke="var(--d-orange)" stroke-width="2.6" marker-end="url(#diagram-a41ad1e385-4-sift-descriptor-arrow)"/>
+<text x="198" y="344" font-size="19" text-anchor="middle" fill="var(--d-ink)">16 × 16 采样</text>
+<path d="M350 178 L400 178" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-a41ad1e385-4-sift-descriptor-arrow)"/>
+<rect x="425" y="50" width="256" height="256" rx="0" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.3"/>
+<path d="M457.0 82.0 L480.0 82.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 82.0 L463.4 75.6" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 82.0 L457.0 67.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 82.0 L442.2 67.2" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 82.0 L450.0 82.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 82.0 L447.8 91.2" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 82.0 L457.0 101.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 82.0 L474.7 99.7" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 82.0 L537.0 82.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 82.0 L536.6 66.4" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 82.0 L521.0 74.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 82.0 L511.1 72.1" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 82.0 L501.0 82.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 82.0 L516.8 86.2" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 82.0 L521.0 94.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 82.0 L533.7 94.7" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 82.0 L594.0 82.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 82.0 L595.6 71.4" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 82.0 L585.0 61.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 82.0 L580.1 77.1" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 82.0 L572.0 82.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 82.0 L571.6 95.4" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 82.0 L585.0 107.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 82.0 L592.8 89.8" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 82.0 L671.0 82.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 82.0 L654.7 76.3" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 82.0 L649.0 68.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 82.0 L634.9 67.9" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 82.0 L643.0 82.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 82.0 L640.5 90.5" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 82.0 L649.0 100.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 82.0 L666.0 99.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 146.0 L475.0 146.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 146.0 L474.0 129.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 146.0 L457.0 136.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 146.0 L445.7 134.7" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 146.0 L435.0 146.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 146.0 L451.3 151.7" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 146.0 L457.0 160.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 146.0 L471.1 160.1" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 146.0 L532.0 146.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 146.0 L533.0 134.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 146.0 L521.0 123.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 146.0 L514.6 139.6" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 146.0 L506.0 146.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 146.0 L506.2 160.8" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 146.0 L521.0 153.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 146.0 L530.2 155.2" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 146.0 L609.0 146.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 146.0 L592.1 138.9" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 146.0 L585.0 130.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 146.0 L569.4 130.4" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 146.0 L577.0 146.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 146.0 L575.1 155.9" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 146.0 L585.0 166.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 146.0 L589.2 150.2" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 146.0 L666.0 146.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 146.0 L665.3 129.7" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 146.0 L649.0 137.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 146.0 L638.4 135.4" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 146.0 L628.0 146.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 146.0 L644.1 150.9" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 146.0 L649.0 159.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 146.0 L662.4 159.4" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 210.0 L470.0 210.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 210.0 L470.4 196.6" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 210.0 L457.0 185.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 210.0 L449.2 202.2" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 210.0 L440.0 210.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 210.0 L440.7 226.3" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 210.0 L457.0 219.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 210.0 L467.6 220.6" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 210.0 L527.0 210.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 210.0 L529.5 201.5" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 210.0 L521.0 192.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 210.0 L504.0 193.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 210.0 L511.0 210.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 210.0 L509.7 221.3" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 210.0 L521.0 232.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 210.0 L526.7 215.7" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 210.0 L604.0 210.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 210.0 L602.7 192.3" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 210.0 L585.0 199.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 210.0 L573.0 198.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 210.0 L562.0 210.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 210.0 L578.6 216.4" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 210.0 L585.0 225.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 210.0 L599.8 224.8" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 210.0 L661.0 210.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 210.0 L661.7 197.3" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 210.0 L649.0 186.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 210.0 L641.9 202.9" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 210.0 L633.0 210.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 210.0 L633.4 225.6" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 210.0 L649.0 218.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 210.0 L658.9 219.9" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 274.0 L465.0 274.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 274.0 L466.9 264.1" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 274.0 L457.0 254.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 274.0 L452.8 269.8" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 274.0 L445.0 274.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 274.0 L444.3 286.7" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 274.0 L457.0 298.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M457.0 274.0 L464.1 281.1" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 274.0 L542.0 274.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 274.0 L525.9 269.1" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 274.0 L521.0 261.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 274.0 L507.6 260.6" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 274.0 L496.0 274.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 274.0 L513.2 281.8" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 274.0 L521.0 291.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M521.0 274.0 L537.3 290.3" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 274.0 L599.0 274.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 274.0 L599.1 259.9" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 274.0 L585.0 268.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 274.0 L576.5 265.5" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 274.0 L567.0 274.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 274.0 L568.0 291.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 274.0 L585.0 284.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M585.0 274.0 L596.3 285.3" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 274.0 L656.0 274.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 274.0 L658.2 264.8" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 274.0 L649.0 255.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 274.0 L631.3 256.3" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 274.0 L638.0 274.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 274.0 L637.0 286.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 274.0 L649.0 297.0" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M649.0 274.0 L655.4 280.4" fill="none" stroke="var(--d-teal)" stroke-width="2"/>
+<path d="M489 50 L489 306" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<path d="M425 114 L681 114" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<path d="M553 50 L553 306" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<path d="M425 178 L681 178" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<path d="M617 50 L617 306" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<path d="M425 242 L681 242" fill="none" stroke="var(--d-ink)" stroke-width="1.6"/>
+<text x="553" y="344" font-size="19" text-anchor="middle" fill="var(--d-ink)">4 × 4 格 × 8 方向</text>
+<path d="M705 178 L755 178" fill="none" stroke="var(--d-muted)" stroke-width="2" marker-end="url(#diagram-a41ad1e385-4-sift-descriptor-arrow)"/>
+<rect x="780" y="158" width="256" height="40" rx="3" fill="color-mix(in srgb, var(--d-teal) 18%, var(--d-bg))" stroke="var(--d-teal)" stroke-width="1.3"/>
+<path d="M796 162 L796 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M812 162 L812 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M828 162 L828 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M844 162 L844 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M860 162 L860 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M876 162 L876 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M892 162 L892 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M908 162 L908 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M924 162 L924 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M940 162 L940 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M956 162 L956 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M972 162 L972 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M988 162 L988 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M1004 162 L1004 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<path d="M1020 162 L1020 194" fill="none" stroke="var(--d-teal)" stroke-width="1.2"/>
+<text x="908" y="236" font-size="19" text-anchor="middle" fill="var(--d-ink)">128 维向量</text>
+</svg></a></figure>
+
+<p>这 128 个数最后还要处理一遍。先把它们除以同一个系数使平方和等于 1，对比度变化相当于所有梯度乘上同一个系数，这一步把它除掉了。再把其中超过 0.2 的数截断为 0.2 并重新做一次同样的归一化，因为高光和局部过曝会让个别梯度特别大，截断限制了它们在描述子里占的份额。</p>
+<p>上面这些不变性是有边界的，因为 SIFT 是为相似变换设计的，也就是平移、平面内旋转和缩放，再加上对小幅仿射形变的容忍。相机绕物体转过一个大角度、表面有强高光、光源位置变化导致明暗关系重排，这些情况下匹配都会明显变差，其中宽基线匹配到今天仍然是难题。</p>
+<p>这些边界直接对应重建时的症状，比如相邻两张照片的视角差太大时匹配数量不够，SfM 会丢掉这张照片或者把场景拆成互不相连的几块。白墙和纯色桌面这类区域检测不到关键点，重建出来就是空洞。镜面和玻璃上的“特征”是位置随相机移动的反射虚像，匹配上了反而会把位姿带偏。</p>
+<p>COLMAP 默认用的就是 SIFT，所以给 NeRF 或 3DGS 拍素材时“相邻照片多留重叠”“避开大面积反光和纯色表面”这类建议都是在避开上面这些边界。<a target="_blank" rel="noopener" href="https://colmap.github.io/tutorial.html">COLMAP 教程</a></p>
+<h2 id="匹配与几何验证"><a href="#匹配与几何验证" class="headerlink" title="匹配与几何验证"></a>匹配与几何验证</h2><h3 id="ratio-test"><a href="#ratio-test" class="headerlink" title="ratio test"></a>ratio test</h3><p>匹配就是在另一张图里找欧氏距离最近的描述子，但最近不代表正确，比如一面砖墙上有几百个长得几乎一样的角点，其中最近的那个只是碰巧最近。</p>
+<p>Lowe 的办法是同时找出最近和次近的两个描述子，它们到待匹配描述子的距离分别记作 d₁ 和 d₂，只有两者之比小于 0.8 才接受这对匹配：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">d₁ / d₂ &lt; 0.8</span><br></pre></td></tr></table></figure>
+
+<p>这个判据的依据是正确的匹配应该明显比其他候选都近。最近和次近的距离差不多说明这个特征在图里不唯一，这对匹配就整个丢掉。Lowe 在论文里报告 0.8 这个阈值能去掉 90% 的错误匹配，代价是丢掉不到 5% 的正确匹配。</p>
+<figure class="theme-svg-figure theme-svg-figure--asset"><a class="theme-svg-link" href="&#x2F;2026&#x2F;11&#x2F;26&#x2F;neural-rendering&#x2F;InverseRenderingAndFeatureMatching&#x2F;ratio-test.svg" target="_blank" rel="noopener" aria-label="橙色是待匹配的描述子，蓝色是另一张图里离它最近和次近的两个描述子，灰色是其他描述子"><svg style="--diagram-background:var(--color-background, #222426);--diagram-text:var(--color-text, #e6e4e0);--diagram-accent:var(--color-accent-1, #f3b958);--diagram-teal:var(--color-diagram-teal, #4bc292);--diagram-blue:var(--color-diagram-blue, #009dff);--diagram-purple:var(--color-diagram-purple, #8867a5);--diagram-orange:var(--color-diagram-orange, #f3b958)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 285" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="diagram-8d30dc5f27-5-ratio-test-title diagram-8d30dc5f27-5-ratio-test-desc">
+<title id="diagram-8d30dc5f27-5-ratio-test-title">ratio test 的两种情况</title>
+<desc id="diagram-8d30dc5f27-5-ratio-test-desc">描述子空间里的两个例子。左边最近的候选明显比次近的近，匹配被接受；右边最近和次近的距离差不多，匹配被拒绝。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<defs><marker id="diagram-8d30dc5f27-5-ratio-test-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<rect x="0" y="0" width="1080" height="285" rx="0" fill="var(--d-bg)" stroke="none" stroke-width="1.4"/>
+<rect x="50" y="40" width="440" height="190" rx="8" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.3"/>
+<circle cx="120" cy="80" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<circle cx="150" cy="190" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<circle cx="430" cy="70" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<circle cx="410" cy="150" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<circle cx="260" cy="215" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<circle cx="90" cy="145" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<path d="M210 140 L268 118" fill="none" stroke="var(--d-blue)" stroke-width="2.2"/>
+<path d="M210 140 L360 210" fill="none" stroke="var(--d-blue)" stroke-width="2.2" stroke-dasharray="6 5"/>
+<circle cx="268" cy="118" r="8" fill="var(--d-blue)" stroke="none" stroke-width="1.4"/>
+<circle cx="360" cy="210" r="8" fill="var(--d-blue)" stroke="none" stroke-width="1.4"/>
+<circle cx="210" cy="140" r="9" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<text x="235.0" y="117.0" font-size="17" text-anchor="middle" fill="var(--d-muted)">d₁</text>
+<text x="307.0" y="189.0" font-size="17" text-anchor="middle" fill="var(--d-muted)">d₂</text>
+<text x="202" y="174" font-size="17" text-anchor="middle" fill="var(--d-ink)">查询点</text>
+<text x="270" y="262" font-size="21" text-anchor="middle" fill="var(--d-ink)">接受</text>
+<rect x="590" y="40" width="440" height="190" rx="8" fill="var(--d-surface)" stroke="var(--d-border)" stroke-width="1.3"/>
+<circle cx="660" cy="80" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<circle cx="690" cy="190" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<circle cx="970" cy="70" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<circle cx="950" cy="150" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<circle cx="800" cy="215" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<circle cx="630" cy="145" r="6" fill="color-mix(in srgb, var(--d-ink) 30%, var(--d-bg))" stroke="none" stroke-width="1.4"/>
+<path d="M750 140 L812 100" fill="none" stroke="var(--d-blue)" stroke-width="2.2"/>
+<path d="M750 140 L820 184" fill="none" stroke="var(--d-blue)" stroke-width="2.2" stroke-dasharray="6 5"/>
+<circle cx="812" cy="100" r="8" fill="var(--d-blue)" stroke="none" stroke-width="1.4"/>
+<circle cx="820" cy="184" r="8" fill="var(--d-blue)" stroke="none" stroke-width="1.4"/>
+<circle cx="750" cy="140" r="9" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<text x="777.0" y="108.0" font-size="17" text-anchor="middle" fill="var(--d-muted)">d₁</text>
+<text x="807.0" y="176.0" font-size="17" text-anchor="middle" fill="var(--d-muted)">d₂</text>
+<text x="742" y="174" font-size="17" text-anchor="middle" fill="var(--d-ink)">查询点</text>
+<text x="810" y="262" font-size="21" text-anchor="middle" fill="var(--d-ink)">拒绝</text>
+</svg></a></figure>
+
+<h3 id="RANSAC-与迭代次数"><a href="#RANSAC-与迭代次数" class="headerlink" title="RANSAC 与迭代次数"></a>RANSAC 与迭代次数</h3><p>ratio test 只看外观而没有用任何几何信息，通过它的匹配里仍然有错的，所以还要由 RANSAC 用几何一致性做第二轮筛选。<a target="_blank" rel="noopener" href="https://doi.org/10.1145/358669.358692">Fischler 和 Bolles 的 RANSAC 论文</a></p>
+<p>RANSAC 的流程是下面四步的循环：</p>
+<ol>
+<li>随机抽出刚好够解一个模型的最少匹配数 n</li>
+<li>用这 n 对匹配解出模型</li>
+<li>统计其余匹配里有多少对符合这个模型（误差小于阈值的叫内点）</li>
+<li>重复多次，留下内点最多的模型</li>
+</ol>
+<figure class="theme-svg-figure theme-svg-figure--asset"><a class="theme-svg-link" href="&#x2F;2026&#x2F;11&#x2F;26&#x2F;neural-rendering&#x2F;InverseRenderingAndFeatureMatching&#x2F;ransac.svg" target="_blank" rel="noopener" aria-label="用直线拟合作示意，虚线带是误差阈值，真实管线里的模型是两张图之间的几何关系"><svg style="--diagram-background:var(--color-background, #222426);--diagram-text:var(--color-text, #e6e4e0);--diagram-accent:var(--color-accent-1, #f3b958);--diagram-teal:var(--color-diagram-teal, #4bc292);--diagram-blue:var(--color-diagram-blue, #009dff);--diagram-purple:var(--color-diagram-purple, #8867a5);--diagram-orange:var(--color-diagram-orange, #f3b958)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 380" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="diagram-b403c36ec5-6-ransac-title diagram-b403c36ec5-6-ransac-desc">
+<title id="diagram-b403c36ec5-6-ransac-title">RANSAC 的内点与外点</title>
+<desc id="diagram-b403c36ec5-6-ransac-desc">一条拟合出的直线代表模型，直线两侧的虚线带是误差阈值。落在带内的点是内点，带外的点是外点。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<defs><marker id="diagram-b403c36ec5-6-ransac-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<rect x="0" y="0" width="1080" height="380" rx="0" fill="var(--d-bg)" stroke="none" stroke-width="1.4"/>
+<path d="M120 274 L960 64 L960 116 L120 326 Z" fill="color-mix(in srgb, var(--d-teal) 14%, var(--d-bg))" stroke="none"/>
+<path d="M120 274 L960 64" fill="none" stroke="var(--d-teal)" stroke-width="1.3" stroke-dasharray="6 5"/>
+<path d="M120 326 L960 116" fill="none" stroke="var(--d-teal)" stroke-width="1.3" stroke-dasharray="6 5"/>
+<path d="M120 300 L960 90" fill="none" stroke="var(--d-ink)" stroke-width="2.4"/>
+<circle cx="170.4" cy="295.4" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="229.2" cy="260.7" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="288.0" cy="273.0" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="346.8" cy="239.3" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="405.6" cy="238.6" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="464.4" cy="197.9" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="540.0" cy="201.0" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="607.2" cy="169.2" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="674.4" cy="175.4" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="741.6" cy="141.6" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="808.8" cy="136.8" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="876.0" cy="98.0" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<circle cx="210" cy="110" r="7" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<circle cx="330" cy="70" r="7" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<circle cx="470" cy="320" r="7" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<circle cx="620" cy="300" r="7" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<circle cx="760" cy="250" r="7" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<circle cx="880" cy="280" r="7" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<circle cx="560" cy="60" r="7" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<circle cx="160" cy="180" r="7" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<circle cx="700" cy="345" r="7" fill="var(--d-teal)" stroke="none" stroke-width="1.4"/>
+<text x="716" y="351" font-size="18" text-anchor="start" fill="var(--d-ink)">内点</text>
+<circle cx="820" cy="345" r="7" fill="var(--d-orange)" stroke="none" stroke-width="1.4"/>
+<text x="836" y="351" font-size="18" text-anchor="start" fill="var(--d-ink)">外点</text>
+<path d="M930 345 L968 345" fill="none" stroke="var(--d-ink)" stroke-width="2.4"/>
+<text x="980" y="351" font-size="18" text-anchor="start" fill="var(--d-ink)">模型</text>
+</svg></a></figure>
+
+<p>重复的次数可以由内点比例算出来。设匹配里内点的比例是 w，一次抽出的 n 对匹配全是内点的概率是 wⁿ，至少混进一对错误匹配的概率是 1 − wⁿ，连续 N 次都没有抽到全内点样本的概率就是 (1 − wⁿ)ᴺ。要让至少成功一次的概率达到 p 需要 (1 − wⁿ)ᴺ ≤ 1 − p，解出 N：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">N = log(1 − p) / log(1 − wⁿ)</span><br></pre></td></tr></table></figure>
+
+<p>取 p &#x3D; 0.99、w &#x3D; 0.5，也就是有一半匹配是错的，各种模型需要的次数如下：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>模型与解法</th>
+<th>最少匹配数 n</th>
+<th>需要的迭代次数 N</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>单应矩阵</td>
+<td>4</td>
+<td>72</td>
+</tr>
+<tr>
+<td>本质矩阵，五点法</td>
+<td>5</td>
+<td>146</td>
+</tr>
+<tr>
+<td>基础矩阵，七点法</td>
+<td>7</td>
+<td>588</td>
+</tr>
+<tr>
+<td>基础矩阵，八点法</td>
+<td>8</td>
+<td>1177</td>
+</tr>
+</tbody></table></div>
+<p>n 出现在指数上，所以最小解法需要的点数很关键，同样是估计两视图的相对位姿，五点法的迭代次数比八点法少一个数量级。内点比例的影响更大，w 降到 0.3 时八点法需要大约 7 万次。这也解释了 ratio test 为什么要放在 RANSAC 前面，因为先把内点比例提上去后面的迭代次数才压得下来。</p>
+<h2 id="学习型特征"><a href="#学习型特征" class="headerlink" title="学习型特征"></a>学习型特征</h2><p>2017 年起陆续出现了用神经网络来完成前面某几步的方法。网络怎么检测、怎么描述、怎么匹配都不由人写成规则，而是从大量图像里训练得到，这类方法统称学习型特征。它们在光照变化大、纹理弱、两张照片视角相差大的情况下比 SIFT 管线匹配得更多更准，这几种情况正是上一节列出的 SIFT 的边界。</p>
+<p>检测和描述在 SIFT 里是先后两步，各有一套手工规则。SuperPoint 用一个卷积网络在一次前向计算里同时输出特征点的位置和描述子，在 480 × 640 的图像上能跑到 70 FPS。训练这种网络的困难在于没有人能给真实照片标注哪里算特征点，SuperPoint 的办法是先在合成的三角形、四边形、棋盘格这类角点位置已知的图形上训练出一个角点检测器，再让它给真实照片做标注，标注时把同一张照片做上百次随机的单应变换并把各次的检测结果合并起来。论文的结论是它在光照变化下的可重复性高于传统检测器，在视角变化下与传统检测器持平。它也有两处不如 SIFT：亚像素精度的指标上 SIFT 仍然更好，论文认为原因是 SIFT 多做了一步亚像素定位，画面有极端的平面内旋转时它会失败，因为训练数据里没有这种情况，而 SIFT 靠主方向处理了它。<a target="_blank" rel="noopener" href="https://arxiv.org/abs/1712.07629">SuperPoint 论文</a></p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/superpoint-qualitative.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/superpoint-qualitative.png" class="" title="SuperPoint 与 LIFT、SIFT、ORB 的匹配结果对比" alt="四列六行的图像对，四列分别是 SuperPoint、LIFT、SIFT、ORB，绿线是正确的匹配，第四行里 SuperPoint 和 LIFT 几乎没有绿线而 SIFT 和 ORB 有很多"></a></p>
+<p>图源：DeTone、Malisiewicz、Rabinovich，<em>SuperPoint: Self-Supervised Interest Point Detection and Description</em>，arXiv 2017，Figure 8。每行是 HPatches 数据集里的一对图像，绿线是正确的匹配。第 4 行的两张图之间有很大的平面内旋转，SuperPoint 和 LIFT 在这一行失败。</p>
+<p>最近邻加 ratio test 判断一个点时只看它自己的描述子距离，其他点配给了谁不在考虑范围内。SuperGlue 把两张图的全部特征点连同它们的位置一起送进一个带注意力机制的图神经网络，让每个点在决定和谁配对之前先参考同一张图和另一张图里的其他点，最后统一求解一个分配问题，找不到对应的点会被明确标成无匹配。它只负责匹配，特征点和描述子仍然由 SIFT 或 SuperPoint 提供。在 ScanNet 室内数据集的宽基线位姿估计实验里，同样用 SIFT 的特征点，把最近邻加 ratio test 换成 SuperGlue 后位姿 AUC@20° 从 22.47 提高到 28.67，特征点也换成 SuperPoint 后是 51.84。<a target="_blank" rel="noopener" href="https://arxiv.org/abs/1911.11763">SuperGlue 论文</a></p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/superglue-correspondences.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/superglue-correspondences.png" class="" title="SuperGlue 在两对室内图像上的匹配" alt="上下两对室内照片，每对之间视角相差很大，照片之间连着大量绿色的线和少量黄色、红色的线"></a></p>
+<p>图源：Sarlin、DeTone、Malisiewicz、Rabinovich，<em>SuperGlue: Learning Feature Matching with Graph Neural Networks</em>，arXiv 2019，Figure 2。两对视角相差很大的室内图像，连线的颜色表示对极误差，绿色最小。左上角标注了估计出的位姿误差和内点数，上面一对是旋转误差 2.5°、68 个匹配中有 59 个内点，下面一对是 2.1°、85 个中有 81 个。</p>
+<p>室内的白墙和花纹重复的地板上检测不到可重复的特征点，LoFTR 论文引言里的判断是这种情况下描述子再好也找不到正确的对应。LoFTR 因此不做检测，先在缩小到原图 1&#x2F;8 的特征图上对两张图的所有位置做稠密匹配，再把置信度高的匹配放到 1&#x2F;2 分辨率的特征图上细化。它用 Transformer 处理特征，每个位置的特征都能参考整张图，所以白墙上的一个点可以靠它与周围边缘的相对位置被区分出来。<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2104.00680">LoFTR 论文</a></p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/loftr-comparison.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/loftr-comparison.png" class="" title="LoFTR 与 SuperGlue 在弱纹理室内场景上的对比" alt="同一对室内照片上下各一次，上面是 LoFTR，白墙和地板上有密集的绿色匹配线，下面是 SuperGlue，只有十来条匹配线，白点是检测到的特征点"></a></p>
+<p>图源：Sun、Shen、Wang、Bao、Zhou，<em>LoFTR: Detector-Free Local Feature Matching with Transformers</em>，arXiv 2021，Figure 1。同一对图像上，上面是 LoFTR 的结果，216 个匹配全部正确，下面是 SuperGlue 的结果，11 个匹配里有 3 个正确，白点是检测到的特征点，白墙上几乎没有。</p>
+<p>上面三种方法仍然是先找出像素对应，再由对应解出相机位姿和三维点。DUSt3R 把顺序倒了过来，它不要求相机标定和位姿，网络直接由一对图像回归出每个像素的三维坐标，两张图的坐标都表示在第一张图的相机坐标系里。像素对应、深度图和相机位姿都可以事后从这个结果里算出来。<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2312.14132">DUSt3R 论文</a></p>
+<p><a href="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dust3r-overview.png"><img loading="lazy" decoding="async" src="/2026/11/26/neural-rendering/InverseRenderingAndFeatureMatching/dust3r-overview.png" class="" title="DUSt3R 的输入、输出和重建示例" alt="上方是流程，一组没有位姿的照片经过 DUSt3R 得到对应的点图，再由点图得到相机标定、深度、像素对应、位姿和稠密重建，下方是六组输入照片、彩色点云和着色后的重建结果"></a></p>
+<p>图源：Wang、Leroy、Cabon、Chidlovskii、Revaud，<em>DUSt3R: Geometric 3D Vision Made Easy</em>，arXiv 2023，Figure 1。上方是流程，下方每组三张依次是输入图像、彩色点云和为了看清几何而着色渲染的结果，这些重建都没有用到已知的相机参数。</p>
+<p>几何验证这一步在这些方法里都还保留着。SuperGlue 实验里的位姿是由它输出的匹配经 RANSAC 估计本质矩阵得到的，DUSt3R 从点图恢复相对位姿时给出的稳健做法也是 RANSAC 加 PnP。要解决的问题同样没有变，仍然是确定不同图像里哪些像素对应同一个三维点。</p>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><p>NeRF 和 3DGS 需要的相机位姿起点是这篇讲的四步：Harris 或 DoG 找出位置能定住的点，SIFT 把每个点周围的梯度分布压成 128 个数，ratio test 去掉不唯一的匹配，RANSAC 去掉几何上不一致的匹配。每一步都有明确的失效条件，其中反光、纯色和视角跨度过大也正是 NeRF 和 3DGS 重建失败时最常见的原因。</p>
+<h2 id="参考资料"><a href="#参考资料" class="headerlink" title="参考资料"></a>参考资料</h2><ol>
+<li>Tancik、Casser、Yan 等，<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2202.05263"><em>Block-NeRF: Scalable Large Scene Neural View Synthesis</em></a>，CVPR 2022。</li>
+<li>Kajiya，<a target="_blank" rel="noopener" href="https://doi.org/10.1145/15922.15902"><em>The Rendering Equation</em></a>，SIGGRAPH 1986。</li>
+<li>Belhumeur、Kriegman、Yuille，<a target="_blank" rel="noopener" href="https://doi.org/10.1023/A:1008154927611"><em>The Bas-Relief Ambiguity</em></a>，IJCV 1999。</li>
+<li>Adelson、Pentland，<a target="_blank" rel="noopener" href="https://persci.mit.edu/pub_abstracts/shading96_abs.html"><em>The Perception of Shading and Reflectance</em></a>，收录于 <em>Perception as Bayesian Inference</em>，Cambridge University Press 1996。</li>
+<li>Harris、Stephens，<a target="_blank" rel="noopener" href="https://doi.org/10.5244/C.2.23"><em>A Combined Corner and Edge Detector</em></a>，Alvey Vision Conference 1988。</li>
+<li>Lowe，<a target="_blank" rel="noopener" href="https://doi.org/10.1023/B:VISI.0000029664.99615.94"><em>Distinctive Image Features from Scale-Invariant Keypoints</em></a>，IJCV 2004。</li>
+<li>Mikolajczyk、Schmid，<a target="_blank" rel="noopener" href="https://doi.org/10.1023/B:VISI.0000027790.02288.f2"><em>Scale &amp; Affine Invariant Interest Point Detectors</em></a>，IJCV 2004。</li>
+<li>Rey-Otero、Delbracio，<a target="_blank" rel="noopener" href="https://doi.org/10.5201/ipol.2014.82"><em>Anatomy of the SIFT Method</em></a>，IPOL 2014。</li>
+<li>Brown、Szeliski、Winder，<a target="_blank" rel="noopener" href="https://doi.org/10.1109/CVPR.2005.235"><em>Multi-Image Matching using Multi-Scale Oriented Patches</em></a>，CVPR 2005。</li>
+<li>Mikolajczyk、Schmid，<a target="_blank" rel="noopener" href="https://doi.org/10.1109/TPAMI.2005.188"><em>A Performance Evaluation of Local Descriptors</em></a>，PAMI 2005。</li>
+<li>Fischler、Bolles，<a target="_blank" rel="noopener" href="https://doi.org/10.1145/358669.358692"><em>Random Sample Consensus</em></a>，Communications of the ACM 1981。</li>
+<li>DeTone、Malisiewicz、Rabinovich，<a target="_blank" rel="noopener" href="https://arxiv.org/abs/1712.07629"><em>SuperPoint: Self-Supervised Interest Point Detection and Description</em></a>，arXiv 2017。</li>
+<li>Sarlin、DeTone、Malisiewicz、Rabinovich，<a target="_blank" rel="noopener" href="https://arxiv.org/abs/1911.11763"><em>SuperGlue: Learning Feature Matching with Graph Neural Networks</em></a>，arXiv 2019。</li>
+<li>Sun、Shen、Wang、Bao、Zhou，<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2104.00680"><em>LoFTR: Detector-Free Local Feature Matching with Transformers</em></a>，arXiv 2021。</li>
+<li>Wang、Leroy、Cabon、Chidlovskii、Revaud，<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2312.14132"><em>DUSt3R: Geometric 3D Vision Made Easy</em></a>，arXiv 2023。</li>
+</ol>
+<p>本文原创内容采用 CC BY-NC 4.0 许可。文中未标注来源的图示为自制。标注了图源的图片引自各自注明的来源，版权归原作者所有，不在上述许可范围内。</p>
+
+      </div>
+      
+        <p class="post-license">
+          <span data-ui-lang="zh-CN">本文采用</span><span data-ui-lang="en">Licensed under</span>
+          <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="license noopener">CC BY-NC 4.0</a>
+          <span data-ui-lang="zh-CN">许可</span><span data-ui-lang="en"></span>
+        </p>
+      
+    </div>
+
+    <footer class="post-footer">
+      
+        <div class="post-tags">
+          
+            <a class="chip px" href="/tags/%E7%A5%9E%E7%BB%8F%E6%B8%B2%E6%9F%93/">#神经渲染</a>
+          
+            <a class="chip px" href="/tags/%E9%80%86%E6%B8%B2%E6%9F%93/">#逆渲染</a>
+          
+            <a class="chip px" href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E8%A7%86%E8%A7%89/">#计算机视觉</a>
+          
+            <a class="chip px" href="/tags/SIFT/">#SIFT</a>
+          
+        </div>
+      
+      
+      <nav class="post-nav" data-i18n-aria-label="post.navigation" aria-label="文章导航">
+        <span></span>
+        
+          <a class="post-nav__item post-nav__next card" data-tilt href="/2026/11/23/rendering-digest-2026-11-23/">
+            <span class="card__inner">
+              <span class="post-nav__label px"><span data-ui-lang="zh-CN">下一篇</span><span data-ui-lang="en">Older</span> · 2026-11-23</span>
+              <span class="post-nav__title">可调密度的蓝噪声采样</span>
+              <span class="card__foil" aria-hidden="true"></span>
+            </span>
+          </a>
+        
+      </nav>
+      
+    </footer>
+
+    
+
+<section class="comments panel" id="comments"
+  data-repo="FrostyLeaves/frostyleaves.github.io"
+  data-issue-term="og:title"
+  data-label="utterances"></section>
+
+
+  </div>
+
+  
+  <aside class="post-aside">
+    
+
+<nav class="reading-rail" data-i18n-aria-label="post.toc" aria-label="目录">
+  <div class="reading-rail__head px">
+    <span><span data-ui-lang="zh-CN">目录</span><span data-ui-lang="en">Contents</span></span>
+    <span class="reading-rail__percent" data-reading-percent aria-hidden="true">000%</span>
+  </div>
+  <div class="reading-rail__stage">
+    <div class="reading-rail__chapters"><ol class="toc-list"><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E9%80%86%E6%B8%B2%E6%9F%93%E7%9A%84%E7%94%A8%E9%80%94"><span class="toc-list-text">逆渲染的用途</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E6%89%8B%E5%B7%A5%E5%88%B6%E4%BD%9C%E7%9A%84%E4%BB%A3%E4%BB%B7"><span class="toc-list-text">手工制作的代价</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E7%94%B1%E7%85%A7%E7%89%87%E5%8F%8D%E6%8E%A8%E5%9C%BA%E6%99%AF"><span class="toc-list-text">由照片反推场景</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E9%87%8D%E5%BB%BA%E6%B5%81%E7%A8%8B%E7%9A%84%E4%BE%9D%E8%B5%96%E5%85%B3%E7%B3%BB"><span class="toc-list-text">重建流程的依赖关系</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E6%AD%A3%E5%90%91%E6%B8%B2%E6%9F%93%E4%B8%8E%E9%80%86%E6%B8%B2%E6%9F%93"><span class="toc-list-text">正向渲染与逆渲染</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E6%B8%B2%E6%9F%93%E6%96%B9%E7%A8%8B"><span class="toc-list-text">渲染方程</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E9%80%86%E6%B8%B2%E6%9F%93%E7%9A%84%E5%AE%9A%E4%B9%89%E4%B8%8E%E7%9B%B8%E9%82%BB%E6%9C%AF%E8%AF%AD"><span class="toc-list-text">逆渲染的定义与相邻术语</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E9%80%86%E6%B8%B2%E6%9F%93%E7%9A%84%E7%97%85%E6%80%81%E6%80%A7"><span class="toc-list-text">逆渲染的病态性</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%8F%8D%E7%85%A7%E7%8E%87%E4%B8%8E%E5%85%89%E7%85%A7%E7%9A%84%E6%AD%A7%E4%B9%89"><span class="toc-list-text">反照率与光照的歧义</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%87%A0%E4%BD%95%E4%B8%8E%E5%85%89%E7%85%A7%E7%9A%84%E6%AD%A7%E4%B9%89"><span class="toc-list-text">几何与光照的歧义</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%87%A0%E4%BD%95%E4%B8%8E%E6%9D%90%E8%B4%A8%E7%9A%84%E6%AD%A7%E4%B9%89"><span class="toc-list-text">几何与材质的歧义</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E9%81%AE%E6%8C%A1%E4%B8%8E%E9%AB%98%E5%85%89"><span class="toc-list-text">遮挡与高光</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E7%BA%A6%E6%9D%9F%E7%9A%84%E4%B8%A4%E4%B8%AA%E6%9D%A5%E6%BA%90"><span class="toc-list-text">约束的两个来源</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E5%AF%B9%E5%BA%94%E5%85%B3%E7%B3%BB%E4%B8%8E%E7%89%B9%E5%BE%81%E7%AE%A1%E7%BA%BF"><span class="toc-list-text">对应关系与特征管线</span></a></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#Harris-%E8%A7%92%E7%82%B9%E6%A3%80%E6%B5%8B"><span class="toc-list-text">Harris 角点检测</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E7%AA%97%E5%8F%A3%E5%B9%B3%E7%A7%BB%E4%B8%8E%E7%BB%93%E6%9E%84%E5%BC%A0%E9%87%8F"><span class="toc-list-text">窗口平移与结构张量</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%93%8D%E5%BA%94%E5%87%BD%E6%95%B0%E4%B8%8E-k-%E7%9A%84%E5%8F%96%E5%80%BC"><span class="toc-list-text">响应函数与 k 的取值</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%B0%BA%E5%BA%A6%E9%97%AE%E9%A2%98"><span class="toc-list-text">尺度问题</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#SIFT-%E7%9A%84%E6%A3%80%E6%B5%8B%E4%B8%8E%E6%8F%8F%E8%BF%B0"><span class="toc-list-text">SIFT 的检测与描述</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%B0%BA%E5%BA%A6%E7%A9%BA%E9%97%B4%E4%B8%8E-DoG-%E6%9E%81%E5%80%BC"><span class="toc-list-text">尺度空间与 DoG 极值</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E5%80%99%E9%80%89%E7%82%B9%E7%9A%84%E7%AD%9B%E9%80%89"><span class="toc-list-text">候选点的筛选</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#%E4%B8%BB%E6%96%B9%E5%90%91"><span class="toc-list-text">主方向</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#128-%E7%BB%B4%E6%8F%8F%E8%BF%B0%E5%AD%90"><span class="toc-list-text">128 维描述子</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E5%8C%B9%E9%85%8D%E4%B8%8E%E5%87%A0%E4%BD%95%E9%AA%8C%E8%AF%81"><span class="toc-list-text">匹配与几何验证</span></a><ol class="toc-list-child"><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#ratio-test"><span class="toc-list-text">ratio test</span></a></li><li class="toc-list-item toc-list-level-3"><a class="toc-list-link" href="#RANSAC-%E4%B8%8E%E8%BF%AD%E4%BB%A3%E6%AC%A1%E6%95%B0"><span class="toc-list-text">RANSAC 与迭代次数</span></a></li></ol></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E5%AD%A6%E4%B9%A0%E5%9E%8B%E7%89%B9%E5%BE%81"><span class="toc-list-text">学习型特征</span></a></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E5%B0%8F%E7%BB%93"><span class="toc-list-text">小结</span></a></li><li class="toc-list-item toc-list-level-2"><a class="toc-list-link" href="#%E5%8F%82%E8%80%83%E8%B5%84%E6%96%99"><span class="toc-list-text">参考资料</span></a></li></ol></div>
+    <div class="reading-rail__ruler" role="scrollbar" tabindex="0" aria-controls="drift-post-content" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria-label="post.reading_progress" aria-label="阅读进度">
+      <div class="reading-rail__ticks" aria-hidden="true">
+        
+        <span class="reading-rail__tick is-major" style="top: 0%"><b>0</b></span>
+        
+        <span class="reading-rail__tick" style="top: 1%"></span>
+        
+        <span class="reading-rail__tick" style="top: 2%"></span>
+        
+        <span class="reading-rail__tick" style="top: 3%"></span>
+        
+        <span class="reading-rail__tick" style="top: 4%"></span>
+        
+        <span class="reading-rail__tick" style="top: 5%"></span>
+        
+        <span class="reading-rail__tick" style="top: 6%"></span>
+        
+        <span class="reading-rail__tick" style="top: 7%"></span>
+        
+        <span class="reading-rail__tick" style="top: 8%"></span>
+        
+        <span class="reading-rail__tick" style="top: 9%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 10%"><b>10</b></span>
+        
+        <span class="reading-rail__tick" style="top: 11%"></span>
+        
+        <span class="reading-rail__tick" style="top: 12%"></span>
+        
+        <span class="reading-rail__tick" style="top: 13%"></span>
+        
+        <span class="reading-rail__tick" style="top: 14%"></span>
+        
+        <span class="reading-rail__tick" style="top: 15%"></span>
+        
+        <span class="reading-rail__tick" style="top: 16%"></span>
+        
+        <span class="reading-rail__tick" style="top: 17%"></span>
+        
+        <span class="reading-rail__tick" style="top: 18%"></span>
+        
+        <span class="reading-rail__tick" style="top: 19%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 20%"><b>20</b></span>
+        
+        <span class="reading-rail__tick" style="top: 21%"></span>
+        
+        <span class="reading-rail__tick" style="top: 22%"></span>
+        
+        <span class="reading-rail__tick" style="top: 23%"></span>
+        
+        <span class="reading-rail__tick" style="top: 24%"></span>
+        
+        <span class="reading-rail__tick" style="top: 25%"></span>
+        
+        <span class="reading-rail__tick" style="top: 26%"></span>
+        
+        <span class="reading-rail__tick" style="top: 27%"></span>
+        
+        <span class="reading-rail__tick" style="top: 28%"></span>
+        
+        <span class="reading-rail__tick" style="top: 29%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 30%"><b>30</b></span>
+        
+        <span class="reading-rail__tick" style="top: 31%"></span>
+        
+        <span class="reading-rail__tick" style="top: 32%"></span>
+        
+        <span class="reading-rail__tick" style="top: 33%"></span>
+        
+        <span class="reading-rail__tick" style="top: 34%"></span>
+        
+        <span class="reading-rail__tick" style="top: 35%"></span>
+        
+        <span class="reading-rail__tick" style="top: 36%"></span>
+        
+        <span class="reading-rail__tick" style="top: 37%"></span>
+        
+        <span class="reading-rail__tick" style="top: 38%"></span>
+        
+        <span class="reading-rail__tick" style="top: 39%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 40%"><b>40</b></span>
+        
+        <span class="reading-rail__tick" style="top: 41%"></span>
+        
+        <span class="reading-rail__tick" style="top: 42%"></span>
+        
+        <span class="reading-rail__tick" style="top: 43%"></span>
+        
+        <span class="reading-rail__tick" style="top: 44%"></span>
+        
+        <span class="reading-rail__tick" style="top: 45%"></span>
+        
+        <span class="reading-rail__tick" style="top: 46%"></span>
+        
+        <span class="reading-rail__tick" style="top: 47%"></span>
+        
+        <span class="reading-rail__tick" style="top: 48%"></span>
+        
+        <span class="reading-rail__tick" style="top: 49%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 50%"><b>50</b></span>
+        
+        <span class="reading-rail__tick" style="top: 51%"></span>
+        
+        <span class="reading-rail__tick" style="top: 52%"></span>
+        
+        <span class="reading-rail__tick" style="top: 53%"></span>
+        
+        <span class="reading-rail__tick" style="top: 54%"></span>
+        
+        <span class="reading-rail__tick" style="top: 55%"></span>
+        
+        <span class="reading-rail__tick" style="top: 56%"></span>
+        
+        <span class="reading-rail__tick" style="top: 57%"></span>
+        
+        <span class="reading-rail__tick" style="top: 58%"></span>
+        
+        <span class="reading-rail__tick" style="top: 59%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 60%"><b>60</b></span>
+        
+        <span class="reading-rail__tick" style="top: 61%"></span>
+        
+        <span class="reading-rail__tick" style="top: 62%"></span>
+        
+        <span class="reading-rail__tick" style="top: 63%"></span>
+        
+        <span class="reading-rail__tick" style="top: 64%"></span>
+        
+        <span class="reading-rail__tick" style="top: 65%"></span>
+        
+        <span class="reading-rail__tick" style="top: 66%"></span>
+        
+        <span class="reading-rail__tick" style="top: 67%"></span>
+        
+        <span class="reading-rail__tick" style="top: 68%"></span>
+        
+        <span class="reading-rail__tick" style="top: 69%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 70%"><b>70</b></span>
+        
+        <span class="reading-rail__tick" style="top: 71%"></span>
+        
+        <span class="reading-rail__tick" style="top: 72%"></span>
+        
+        <span class="reading-rail__tick" style="top: 73%"></span>
+        
+        <span class="reading-rail__tick" style="top: 74%"></span>
+        
+        <span class="reading-rail__tick" style="top: 75%"></span>
+        
+        <span class="reading-rail__tick" style="top: 76%"></span>
+        
+        <span class="reading-rail__tick" style="top: 77%"></span>
+        
+        <span class="reading-rail__tick" style="top: 78%"></span>
+        
+        <span class="reading-rail__tick" style="top: 79%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 80%"><b>80</b></span>
+        
+        <span class="reading-rail__tick" style="top: 81%"></span>
+        
+        <span class="reading-rail__tick" style="top: 82%"></span>
+        
+        <span class="reading-rail__tick" style="top: 83%"></span>
+        
+        <span class="reading-rail__tick" style="top: 84%"></span>
+        
+        <span class="reading-rail__tick" style="top: 85%"></span>
+        
+        <span class="reading-rail__tick" style="top: 86%"></span>
+        
+        <span class="reading-rail__tick" style="top: 87%"></span>
+        
+        <span class="reading-rail__tick" style="top: 88%"></span>
+        
+        <span class="reading-rail__tick" style="top: 89%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 90%"><b>90</b></span>
+        
+        <span class="reading-rail__tick" style="top: 91%"></span>
+        
+        <span class="reading-rail__tick" style="top: 92%"></span>
+        
+        <span class="reading-rail__tick" style="top: 93%"></span>
+        
+        <span class="reading-rail__tick" style="top: 94%"></span>
+        
+        <span class="reading-rail__tick" style="top: 95%"></span>
+        
+        <span class="reading-rail__tick" style="top: 96%"></span>
+        
+        <span class="reading-rail__tick" style="top: 97%"></span>
+        
+        <span class="reading-rail__tick" style="top: 98%"></span>
+        
+        <span class="reading-rail__tick" style="top: 99%"></span>
+        
+        <span class="reading-rail__tick is-major" style="top: 100%"><b>100</b></span>
+        
+      </div>
+      <span class="reading-rail__cursor" aria-hidden="true"></span>
+    </div>
+  </div>
+  <div class="reading-rail__hint"><span data-ui-lang="zh-CN">拖动刻度跳转 · 点击章节定位</span><span data-ui-lang="en">Drag the ruler · Click a chapter</span></div>
+</nav>
+
+
+  </aside>
+  
+</article>
+
+  </main>
+  
+<footer class="site-footer">
+  <div class="site-footer__inner">
+    <span class="site-footer__mark" aria-hidden="true"><svg viewBox="0 0 12 12" width="24" height="24" shape-rendering="crispEdges" fill="currentColor"><rect x="5" y="1" width="2" height="10"/><rect x="1" y="5" width="10" height="2"/><rect x="3" y="3" width="1" height="1"/><rect x="8" y="3" width="1" height="1"/><rect x="3" y="8" width="1" height="1"/><rect x="8" y="8" width="1" height="1"/></svg></span>
+    <span>© 2025–2026 DoubleYe</span>
+    <span class="site-footer__links">
+      
+      <a target="_blank" rel="noopener" href="https://doubleye.me/blog/atom.xml">RSS</a>
+      <a href="https://hexo.io" target="_blank" rel="noopener"><span data-ui-lang="zh-CN">由 Hexo 驱动</span><span data-ui-lang="en">Powered by Hexo</span></a>
+    </span>
+  </div>
+</footer>
+
+  
+<script src="/js/language.js"></script>
+
+  
+<script src="/js/background.js"></script>
+
+  
+<script src="/js/theme.js"></script>
+
+  
+<script src="/js/reading-progress.js"></script>
+
+  
+
+</body>
+</html>
