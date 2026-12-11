@@ -1,0 +1,35 @@
+<svg style="--diagram-background:#222426;--diagram-text:#e6e4e0;--diagram-accent:#f3b958;--diagram-teal:#4bc292;--diagram-blue:#009dff;--diagram-purple:#8867a5;--diagram-orange:#f3b958" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 300" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="doom-timing-title doom-timing-desc">
+<title id="doom-timing-title">DOOM 2016 不透明 pass 在四种读取方式下的耗时</title>
+<desc id="doom-timing-desc">四根横向柱子，从上到下依次是默认 8.9 毫秒、只做串行迭代 6.7 毫秒、只做单格快路径 7.2 毫秒、两者都做 6.2 毫秒。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<rect x="0" y="0" width="1080" height="300" fill="var(--d-bg)" stroke="none"/>
+<path d="M250 28 L250 284" stroke="var(--d-border)" stroke-width="2" fill="none"/>
+<text x="234" y="68.0" font-size="22" text-anchor="end" fill="var(--d-ink)">默认</text>
+<rect x="250" y="40" width="672.4" height="40" fill="var(--d-muted)" fill-opacity="0.75" stroke="var(--d-ink)" stroke-width="2"/>
+<text x="936.4" y="68.0" font-size="22" fill="var(--d-ink)">8.9 ms</text>
+<text x="234" y="132.0" font-size="22" text-anchor="end" fill="var(--d-ink)">只做串行迭代</text>
+<rect x="250" y="104" width="506.2" height="40" fill="var(--d-blue)" fill-opacity="0.75" stroke="var(--d-ink)" stroke-width="2"/>
+<text x="770.2" y="132.0" font-size="22" fill="var(--d-ink)">6.7 ms</text>
+<text x="234" y="196.0" font-size="22" text-anchor="end" fill="var(--d-ink)">只做单格快路径</text>
+<rect x="250" y="168" width="544.0" height="40" fill="var(--d-purple)" fill-opacity="0.75" stroke="var(--d-ink)" stroke-width="2"/>
+<text x="808.0" y="196.0" font-size="22" fill="var(--d-ink)">7.2 ms</text>
+<text x="234" y="260.0" font-size="22" text-anchor="end" fill="var(--d-ink)">两者都做</text>
+<rect x="250" y="232" width="468.4" height="40" fill="var(--d-teal)" fill-opacity="0.75" stroke="var(--d-ink)" stroke-width="2"/>
+<text x="732.4" y="260.0" font-size="22" fill="var(--d-ink)">6.2 ms</text>
+</svg>

@@ -1,0 +1,88 @@
+<svg style="--diagram-background:#222426;--diagram-text:#e6e4e0;--diagram-accent:#f3b958;--diagram-teal:#4bc292;--diagram-blue:#009dff;--diagram-purple:#8867a5;--diagram-orange:#f3b958" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 320" class="theme-diagram" data-theme-svg="1" role="img" aria-labelledby="doom-loop-serial-title doom-loop-serial-desc">
+<title id="doom-loop-serial-title">串行迭代每一步的标量条目和处理它的线程</title>
+<desc id="doom-loop-serial-desc">左边三行是线程 X、Y、Z 的条目列表，分别是 A B D、B C E、A C D E。右边五列是五个步骤，最上面一行是每一步用标量指令读取的条目，依次是 A、B、C、D、E。下面三行里，当前条目等于这个标量条目的线程画出带字母的方块，其余线程画成虚线空框：第 1 步 X 和 Z 处理 A，第 2 步 X 和 Y 处理 B，第 3 步 Y 和 Z 处理 C，第 4 步 X 和 Z 处理 D，第 5 步 Y 和 Z 处理 E。</desc>
+<style>
+.theme-diagram {
+  --d-bg: var(--diagram-background, #ffffff);
+  --d-ink: var(--diagram-text, #383838);
+  --d-accent: var(--diagram-accent, #2bbc8a);
+  --d-muted: color-mix(in srgb, var(--d-ink) 68%, var(--d-bg));
+  --d-border: color-mix(in srgb, var(--d-ink) 19%, var(--d-bg));
+  --d-surface: color-mix(in srgb, var(--d-ink) 3%, var(--d-bg));
+  --d-shadow: color-mix(in srgb, #000000 35%, var(--d-bg));
+  --d-teal: var(--diagram-teal, color-mix(in srgb, var(--d-accent) 76%, var(--d-ink)));
+  --d-blue: var(--diagram-blue, color-mix(in srgb, var(--d-accent) 28%, #6c91bc));
+  --d-purple: var(--diagram-purple, color-mix(in srgb, var(--d-accent) 15%, #a18ab9));
+  --d-orange: var(--diagram-orange, color-mix(in srgb, var(--d-accent) 10%, #d3a462));
+  font-family: var(--diagram-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.theme-diagram text { font-family: inherit; }
+</style>
+<rect x="0" y="0" width="1080" height="320" fill="var(--d-bg)" stroke="none"/>
+<text x="252" y="40" font-size="22" text-anchor="middle" fill="var(--d-ink)">列表</text>
+<text x="510" y="40" font-size="22" text-anchor="middle" fill="var(--d-ink)">步骤 1</text>
+<text x="622" y="40" font-size="22" text-anchor="middle" fill="var(--d-ink)">步骤 2</text>
+<text x="734" y="40" font-size="22" text-anchor="middle" fill="var(--d-ink)">步骤 3</text>
+<text x="846" y="40" font-size="22" text-anchor="middle" fill="var(--d-ink)">步骤 4</text>
+<text x="958" y="40" font-size="22" text-anchor="middle" fill="var(--d-ink)">步骤 5</text>
+<path d="M434 20 L434 304" fill="none" stroke="var(--d-border)" stroke-width="2"/>
+<text x="70" y="100" font-size="22" text-anchor="middle" fill="var(--d-ink)">标量</text>
+<rect x="480" y="70" width="60" height="44" rx="6" fill="var(--d-orange)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="3.5"/>
+<text x="510" y="101" font-size="24" text-anchor="middle" fill="var(--d-ink)">A</text>
+<rect x="592" y="70" width="60" height="44" rx="6" fill="var(--d-blue)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="3.5"/>
+<text x="622" y="101" font-size="24" text-anchor="middle" fill="var(--d-ink)">B</text>
+<rect x="704" y="70" width="60" height="44" rx="6" fill="var(--d-purple)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="3.5"/>
+<text x="734" y="101" font-size="24" text-anchor="middle" fill="var(--d-ink)">C</text>
+<rect x="816" y="70" width="60" height="44" rx="6" fill="var(--d-teal)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="3.5"/>
+<text x="846" y="101" font-size="24" text-anchor="middle" fill="var(--d-ink)">D</text>
+<rect x="928" y="70" width="60" height="44" rx="6" fill="var(--d-muted)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="3.5"/>
+<text x="958" y="101" font-size="24" text-anchor="middle" fill="var(--d-ink)">E</text>
+<text x="70" y="170" font-size="22" text-anchor="middle" fill="var(--d-ink)">线程 X</text>
+<rect x="120" y="140" width="60" height="44" rx="6" fill="var(--d-orange)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="150" y="171" font-size="24" text-anchor="middle" fill="var(--d-ink)">A</text>
+<rect x="188" y="140" width="60" height="44" rx="6" fill="var(--d-blue)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="218" y="171" font-size="24" text-anchor="middle" fill="var(--d-ink)">B</text>
+<rect x="256" y="140" width="60" height="44" rx="6" fill="var(--d-teal)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="286" y="171" font-size="24" text-anchor="middle" fill="var(--d-ink)">D</text>
+<rect x="480" y="140" width="60" height="44" rx="6" fill="var(--d-orange)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="510" y="171" font-size="24" text-anchor="middle" fill="var(--d-ink)">A</text>
+<rect x="592" y="140" width="60" height="44" rx="6" fill="var(--d-blue)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="622" y="171" font-size="24" text-anchor="middle" fill="var(--d-ink)">B</text>
+<rect x="704" y="140" width="60" height="44" rx="6" fill="none" stroke="var(--d-border)" stroke-width="1.8" stroke-dasharray="6 5"/>
+<rect x="816" y="140" width="60" height="44" rx="6" fill="var(--d-teal)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="846" y="171" font-size="24" text-anchor="middle" fill="var(--d-ink)">D</text>
+<rect x="928" y="140" width="60" height="44" rx="6" fill="none" stroke="var(--d-border)" stroke-width="1.8" stroke-dasharray="6 5"/>
+<text x="70" y="230" font-size="22" text-anchor="middle" fill="var(--d-ink)">线程 Y</text>
+<rect x="120" y="200" width="60" height="44" rx="6" fill="var(--d-blue)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="150" y="231" font-size="24" text-anchor="middle" fill="var(--d-ink)">B</text>
+<rect x="188" y="200" width="60" height="44" rx="6" fill="var(--d-purple)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="218" y="231" font-size="24" text-anchor="middle" fill="var(--d-ink)">C</text>
+<rect x="256" y="200" width="60" height="44" rx="6" fill="var(--d-muted)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="286" y="231" font-size="24" text-anchor="middle" fill="var(--d-ink)">E</text>
+<rect x="480" y="200" width="60" height="44" rx="6" fill="none" stroke="var(--d-border)" stroke-width="1.8" stroke-dasharray="6 5"/>
+<rect x="592" y="200" width="60" height="44" rx="6" fill="var(--d-blue)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="622" y="231" font-size="24" text-anchor="middle" fill="var(--d-ink)">B</text>
+<rect x="704" y="200" width="60" height="44" rx="6" fill="var(--d-purple)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="734" y="231" font-size="24" text-anchor="middle" fill="var(--d-ink)">C</text>
+<rect x="816" y="200" width="60" height="44" rx="6" fill="none" stroke="var(--d-border)" stroke-width="1.8" stroke-dasharray="6 5"/>
+<rect x="928" y="200" width="60" height="44" rx="6" fill="var(--d-muted)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="958" y="231" font-size="24" text-anchor="middle" fill="var(--d-ink)">E</text>
+<text x="70" y="290" font-size="22" text-anchor="middle" fill="var(--d-ink)">线程 Z</text>
+<rect x="120" y="260" width="60" height="44" rx="6" fill="var(--d-orange)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="150" y="291" font-size="24" text-anchor="middle" fill="var(--d-ink)">A</text>
+<rect x="188" y="260" width="60" height="44" rx="6" fill="var(--d-purple)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="218" y="291" font-size="24" text-anchor="middle" fill="var(--d-ink)">C</text>
+<rect x="256" y="260" width="60" height="44" rx="6" fill="var(--d-teal)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="286" y="291" font-size="24" text-anchor="middle" fill="var(--d-ink)">D</text>
+<rect x="324" y="260" width="60" height="44" rx="6" fill="var(--d-muted)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="354" y="291" font-size="24" text-anchor="middle" fill="var(--d-ink)">E</text>
+<rect x="480" y="260" width="60" height="44" rx="6" fill="var(--d-orange)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="510" y="291" font-size="24" text-anchor="middle" fill="var(--d-ink)">A</text>
+<rect x="592" y="260" width="60" height="44" rx="6" fill="none" stroke="var(--d-border)" stroke-width="1.8" stroke-dasharray="6 5"/>
+<rect x="704" y="260" width="60" height="44" rx="6" fill="var(--d-purple)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="734" y="291" font-size="24" text-anchor="middle" fill="var(--d-ink)">C</text>
+<rect x="816" y="260" width="60" height="44" rx="6" fill="var(--d-teal)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="846" y="291" font-size="24" text-anchor="middle" fill="var(--d-ink)">D</text>
+<rect x="928" y="260" width="60" height="44" rx="6" fill="var(--d-muted)" fill-opacity="0.55" stroke="var(--d-ink)" stroke-width="1.8"/>
+<text x="958" y="291" font-size="24" text-anchor="middle" fill="var(--d-ink)">E</text>
+</svg>
